@@ -1,13 +1,13 @@
 #pragma once
 #include <stdint.h>
-#include "dice_recipes.h"
+#include "dice_library.h"
+#include "dice_menu.h"
 #include "model.h"
 #include "scale.h"
-#include "dice_hybrid_work.h"
 
 namespace mt {
 
-// Guide percussion in one KIT, native pitched voices and complementary parts on tracks 1..6.
+// Composed percussion and pitched parts on tracks 1..6.
 enum : uint8_t { kDiceTempo = 1, kDiceSounds = 2, kDicePattern = 4, kDiceAll = 7, kDiceSong = 8 };
 
 // Track of each role (tracks 1..6).
@@ -19,6 +19,7 @@ enum : uint8_t { kDiceMain, kDiceFill, kDiceBreak, kDiceDrop };
 enum : uint8_t { kArrangeIntro, kArrangeMain, kArrangeBreak, kArrangeBuild, kArrangeDrop, kArrangeOutro };
 constexpr int kDiceSongLen = 7;
 constexpr int kDiceVarietyDefault = 35;
+constexpr uint32_t kDiceSeedMax = 999999u;
 
 // Dice always starts at P01. The edit/count arguments remain for source compatibility.
 int diceFirstPattern(int editPattern, int count = kDicePats);
@@ -39,14 +40,16 @@ struct DiceOpts {
   uint8_t lockMask = 0;  // locked roles keep sound, settings, notes, GEN/MUT and mute
   bool clean = true;
   uint32_t seed = 0;  // UI: 0 = new seed, otherwise replay this seed
-  uint8_t variant = 0;  // 0 = CLASSIC; kDiceVariantAuto selects from the seed
-  uint8_t avoidVariant = 255;  // NEW/AUTO: avoid the previous selection; FIXED ignores this
-  uint8_t genre = 0, style = 0;  // diceRecipe(genre, style); out of range = 0, 0
-  uint8_t variety = kDiceVarietyDefault;  // fresh melodic development; 0 retains the source contour in the chosen key
+  uint8_t variant = 0;  // seeded take, or kDiceVariantAuto
+  uint8_t avoidVariant = 255;  // NEW/AUTO: advance the seed if it would pick the previous composition
+  uint8_t genre = 0, style = 0;  // menu indices
+  uint8_t variety = kDiceVarietyDefault;  // fresh melodic development; 0 keeps the authored contour
   uint8_t layers = kDiceAll;     // kDice* bits
   bool keepKey = false;         // full roll: keep project tonic/mode instead of choosing a fresh key
   int8_t root = -1;              // TEMPO: explicit tonic 0..11, -1 = seeded AUTO
   uint8_t len = 0;               // pattern steps 16/32/64/128; 0 = AUTO (from the style)
+  const char* midiPrimary = nullptr;  // optional DML label substring, borrowed for this roll
+  const char* midiHarmony = nullptr;  // explicitly matched companion to midiPrimary
 };
 
 // Six sections only for a full WILD ARRANGE pattern roll; all other requests use four.
@@ -100,13 +103,13 @@ struct DiceSnap {
   uint8_t patMask = 0;     // PATTERN: role tracks whose active-pattern steps, GEN and MUT it wrote
   uint32_t instrMask = 0;  // SOUNDS: instruments it wrote
   DiceParts parts;
-  DicePat voices;  // one source-pattern scratch, kept off the UI stack while packing the KIT
-  DiceHybridWork hybrid;
+  DicePhrase midi[2];      // one selected phrase and its optional matched harmony
 };
 
 struct DiceResult {
   uint32_t seed = 0;
   uint8_t missingMask = 0, variant = 0;
+  uint8_t midiMask = 0, midiApproxMask = 0;
   int8_t genre = -1, style = -1;  // the recipe rolled
   uint8_t first = 0;              // first of the active pattern range
   uint16_t written = 0;           // tracks whose sound, steps or mute changed
@@ -117,11 +120,12 @@ struct DiceResult {
 // Rolls o.layers into s.parts, seeded (same project + opts + seed = same roll); p is only read. Drops the
 // previous roll's undo.
 DiceResult diceDraft(const Project& p, const DiceOpts& o, int editPattern, uint32_t seed, DiceSnap& s,
-                     uint16_t bpm = 0);
+                     uint16_t bpm = 0, const DicePhraseSource* library = nullptr);
 // Swaps the draft into p (what it wrote only). Returns its layers, 0 = no draft.
 uint8_t diceApply(Project& p, DiceSnap& s, uint16_t bpm = 0);
 // diceDraft + diceApply.
-DiceResult diceRoll(Project& p, const DiceOpts& o, int editPattern, uint32_t seed, DiceSnap& s, uint16_t bpm = 0);
+DiceResult diceRoll(Project& p, const DiceOpts& o, int editPattern, uint32_t seed, DiceSnap& s,
+                    uint16_t bpm = 0, const DicePhraseSource* library = nullptr);
 // Puts back what the last applied roll wrote and empties the undo. Returns its layers, 0 = nothing.
 // Edits made since elsewhere stay; edits to the rolled parts are lost.
 uint8_t diceUndo(Project& p, DiceSnap& s, uint16_t bpm = 0);

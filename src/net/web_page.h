@@ -44,11 +44,6 @@ border-radius:6px;padding:4px 10px;cursor:pointer}
 /firmware/teensy.hex, then the board flashes it and restarts.</p>
 <div class="drop">Drop firmware.hex here or click to choose<input type="file" accept=".hex" hidden></div>
 <progress max="100"></progress><div class="st"></div></section>
-<section id="dice" style="margin-top:20px"><h2>Dice MIDI library (.dml)</h2>
-<p class="note">Choose the prepared dice-library.dml. It replaces the library on the card after validation;
-the previous file is kept as a backup. No restart is needed.</p>
-<div class="drop">Drop dice-library.dml here or click to choose<input type="file" accept=".dml" hidden></div>
-<progress max="100"></progress><div class="st"></div></section>
 <section id="ex" style="margin-top:20px"><h2>Export (.wav)</h2>
 <p class="note">Files of FILE &rarr; Export... on the synth board's card, /export/&lt;project&gt;/&lt;source&gt;/.
 The link runs at about 200 KB/s (a 4 min master at 24 bit, 63 MB, takes ~5 min); for a full set of stems take
@@ -93,14 +88,6 @@ async function synth(files){
     else if(s.state==='error'){pg.style.display='none';status(sec,s.msg,1);return;}
   }
 }
-async function diceLibrary(files){
-  const sec=$('#dice'),f=files[0];if(!f)return;
-  if(f.name!=='dice-library.dml'){status(sec,'choose dice-library.dml',1);return;}
-  if(f.size<16||f.size>4*1024*1024){status(sec,'the library must be 16 bytes to 4 MB',1);return;}
-  status(sec,'Uploading and validating the library...');
-  const r=await send('/api/dice-library',f,sec);
-  status(sec,r.code===200?'Ready. Select MIDI or HYBRID in DICE.':r.text,r.code!==200);
-}
 function drop(sec,fn){
   const d=$('.drop',sec),i=$('input',d);
   d.onclick=()=>i.click();i.onclick=e=>e.stopPropagation();
@@ -111,7 +98,6 @@ function drop(sec,fn){
 }
 drop($('#fw'),firmware);
 drop($('#syn'),synth);
-drop($('#dice'),diceLibrary);
 async function exports(){
   const sec=$('#ex'),l=$('.list',sec);status(sec,'Reading the card...');
   let a;try{a=await(await fetch('/api/export/list')).json();}catch(e){status(sec,'no answer',1);return;}

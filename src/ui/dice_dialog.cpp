@@ -12,7 +12,6 @@ int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 int wrapi(int v, int n) { return n > 0 ? ((v % n) + n) % n : 0; }
 
 const char* const kScopeNames[] = {"ALL", "TEMPO", "SOUNDS", "PATTERNS"};
-constexpr uint32_t kSeedMax = 999999;
 constexpr uint8_t kRoleMask = (1u << mt::kDiceRoles) - 1;
 
 enum : int { kMenuCancel, kMenuOverwrite };
@@ -25,19 +24,29 @@ const char* DiceDialog::roleName(int track) const {
     const auto& current=app_.project().tracks[track];
     if(current.name[0]) return current.name;
   }
-  const auto* variant=mt::diceVariant(pr_.genre,pr_.style,pr_.variant==mt::kDiceVariantAuto ? 0 : pr_.variant);
-  return variant ? mt::diceTrackName(*variant,track) : "-";
+  return mt::diceTrackName(pr_.genre,pr_.style,track);
 }
 
 DiceDialog::DiceDialog(App& app) : app_(app) {
-  params_[kGenre] = {"Genre", [this](char* o, int n) { snprintf(o, n, "%s", genreLabel(pr_)); },
-                     [this](int d) { stepGenre(pr_, d); }};
-  params_[kStyle] = {"Style", [this](char* o, int n) { snprintf(o, n, "%s", styleLabel(pr_)); },
-                     [this](int d) { stepStyle(pr_, d); }};
+  params_[kGenre] = {"Group",
+                     [this](char* o, int n) {
+                       const char* g = mt::diceGenreName(pr_.genre);
+                       snprintf(o, n, "%s", g ? g : "-");
+                     },
+                     [this](int d) {
+                       const int g = wrapi(pr_.genre + d, mt::diceGenreCount());
+                       if (g != pr_.genre) pr_.style = 0;  // the styles are the genre's
+                       pr_.genre = static_cast<uint8_t>(g);
+                     }};
+  params_[kStyle] = {"Style",
+                     [this](char* o, int n) {
+                       const char* st = mt::diceStyleName(pr_.genre, pr_.style);
+                       snprintf(o, n, "%s", st ? st : "-");
+                     },
+                     [this](int d) { pr_.style = static_cast<uint8_t>(wrapi(pr_.style + d, mt::diceStyleCount(pr_.genre))); }};
   params_[kVariant] = {"Variant", [this](char* o,int n) {
       if(pr_.variant==mt::kDiceVariantAuto) { snprintf(o,n,"AUTO"); return; }
-      const auto* variant=mt::diceVariant(pr_.genre,pr_.style,pr_.variant);
-      snprintf(o,n,"%02u %s",pr_.variant+1,variant ? variant->name : "-");
+      snprintf(o,n,"TAKE %02u",pr_.variant+1);
     }, [this](int d){pr_.variant=wrapi(pr_.variant+d,mt::kDiceVariants+1);}};
   params_[kKey]={"Key",[this](char* o,int n){snprintf(o,n,"%s",pr_.keepKey ? "KEEP" : "AUTO");},
     [this](int d){pr_.keepKey=d>0;},
@@ -80,7 +89,7 @@ DiceDialog::DiceDialog(App& app) : app_(app) {
   params_[kSeed] = {"Seed", [this](char* o, int n) { snprintf(o, n, "%lu", static_cast<unsigned long>(pr_.seed)); },
                     [this](int d) {
                       const int64_t n = static_cast<int64_t>(pr_.seed) + d;
-                      pr_.seed = static_cast<uint32_t>(n < 1 ? 1 : n > kSeedMax ? kSeedMax : n);
+                      pr_.seed = static_cast<uint32_t>(n < 1 ? 1 : n > mt::kDiceSeedMax ? mt::kDiceSeedMax : n);
                       pr_.fixedSeed = 1;
                     }};
   for (int role = 0; role < mt::kDiceRoles; ++role) {
@@ -105,11 +114,13 @@ DiceDialog::DiceDialog(App& app) : app_(app) {
 }
 
 void DiceDialog::clampPrefs() {
-  clampSelection(pr_);
+  if (pr_.genre >= mt::diceGenreCount()) pr_.genre = 0;
+  if (pr_.style >= mt::diceStyleCount(pr_.genre)) pr_.style = 0;
   if (pr_.variety > 100) pr_.variety = mt::kDiceVarietyDefault;
   if (pr_.scope >= kScopes) pr_.scope = kScAll;
   pr_.song = pr_.song ? 1 : 0;
   if (pr_.len >= kLenCount) pr_.len = 0;
+  if (pr_.variant > mt::kDiceVariantAuto) pr_.variant = mt::kDiceVariantAuto;
   pr_.clean = pr_.clean ? 1 : 0;
   pr_.fixedSeed = pr_.fixedSeed ? 1 : 0;
   pr_.keepKey = pr_.keepKey ? 1 : 0;
@@ -119,12 +130,14 @@ void DiceDialog::clampPrefs() {
   pr_.form=clampForm(pr_.form);
   if(pr_.feel>100)pr_.feel=35;
   if(pr_.density>2)pr_.density=1;
-  if (pr_.seed < 1 || pr_.seed > kSeedMax) pr_.seed = 1;
+  if (pr_.seed < 1 || pr_.seed > mt::kDiceSeedMax) pr_.seed = 1;
 }
 
 void DiceDialog::loadPrefs() {
   const Prefs d;
-  loadSelection(pr_, storage::loadSetting);
+  const auto selection = loadSelection(storage::loadSettingWord, storage::loadSetting);
+  pr_.genre = selection.genre;
+  pr_.style = selection.style;
   pr_.variety = storage::loadSetting("dg2var", d.variety);
   pr_.scope = storage::loadSetting("dg2scp", d.scope);
   pr_.song = storage::loadSetting("dg2song", d.song);
@@ -132,6 +145,7 @@ void DiceDialog::loadPrefs() {
   pr_.len = 0;
   for (int i = 0; i < kLenCount; ++i)
     if (kLens[i] == steps) pr_.len = static_cast<uint8_t>(i);
+  pr_.variant = storage::loadSetting("dg2variant", d.variant);
   pr_.clean = storage::loadSetting("dg2clean", d.clean);
   pr_.fixedSeed = storage::loadSetting("dg2fixed", d.fixedSeed);
   pr_.keepKey = storage::loadSetting("dg4key", d.keepKey);
@@ -150,11 +164,13 @@ void DiceDialog::loadPrefs() {
 
 void DiceDialog::savePrefs() {
   if (!(pr_ != saved_)) return;
-  saveSelection(pr_, saved_, storage::saveSetting);
+  if (pr_.genre != saved_.genre || pr_.style != saved_.style)
+    saveSelection(pr_.genre, pr_.style, storage::saveSettingWord);
   if (pr_.variety != saved_.variety) storage::saveSetting("dg2var", pr_.variety);
   if (pr_.scope != saved_.scope) storage::saveSetting("dg2scp", pr_.scope);
   if (pr_.song != saved_.song) storage::saveSetting("dg2song", pr_.song);
   if (pr_.len != saved_.len) storage::saveSetting("dg2len", kLens[pr_.len % kLenCount]);
+  if (pr_.variant != saved_.variant) storage::saveSetting("dg2variant", pr_.variant);
   if (pr_.clean != saved_.clean) storage::saveSetting("dg2clean", pr_.clean);
   if (pr_.fixedSeed != saved_.fixedSeed) storage::saveSetting("dg2fixed", pr_.fixedSeed);
   if (pr_.keepKey != saved_.keepKey) storage::saveSetting("dg4key", pr_.keepKey);
@@ -173,7 +189,7 @@ void DiceDialog::savePrefs() {
 }
 
 void DiceDialog::usedSeed(uint32_t seed,uint8_t variant) {
-  pr_.seed = seed > 0 && seed <= kSeedMax ? seed : 1;
+  pr_.seed = seed > 0 && seed <= mt::kDiceSeedMax ? seed : 1;
   last_.remember(pr_,variant);
   if (pr_ != saved_) app_.settingsChanged();
 }

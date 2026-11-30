@@ -1,5 +1,6 @@
 #include "dice_library.h"
 #include <algorithm>
+#include <cctype>
 #include <limits.h>
 #include <string.h>
 #include "midi_import.h"
@@ -26,6 +27,17 @@ const LibraryProfile* libraryProfile(int genre, int style) {
 uint16_t u16(const uint8_t* p) { return static_cast<uint16_t>(p[0] | (p[1] << 8)); }
 uint32_t u32(const uint8_t* p) { return u16(p) | (static_cast<uint32_t>(u16(p + 2)) << 16); }
 constexpr uint32_t kHead = 16, kEntry = 64, kEvent = 8;
+bool nameMatches(const char* name, const char* label) {
+  if (!label || !*label) return true;
+  for (const char* begin = name; *begin; ++begin) {
+    const char* a = begin;
+    const char* b = label;
+    while (*a && *b && std::tolower(static_cast<unsigned char>(*a)) ==
+                         std::tolower(static_cast<unsigned char>(*b))) { ++a; ++b; }
+    if (!*b) return true;
+  }
+  return false;
+}
 bool entryValid(const uint8_t* e, const uint8_t* data, size_t size, uint32_t tableEnd) {
   const uint32_t at = u32(e + 8), bytes = u32(e + 12);
   if (!u16(e) || (u16(e) & ~0x1FF) || e[2] >= kDiceRoles || e[3] > 11 ||
@@ -57,10 +69,13 @@ int scaleNote(int note, const DicePhrase& ph, int root, ScaleType sc) {
 void put(Step& s, Fx fx, uint8_t value) {
   for (auto& slot : s.fx) if (slot.cmd == Fx::None || slot.cmd == fx) { slot = {fx, value}; return; }
 }
-bool fitChord(const uint8_t* notes, int n, int root, ScaleType scale, Step& s) {
+bool fitChord(const uint8_t* notes, int n, int root, ScaleType scale, bool preserveIntervals, Step& s) {
   int best = INT_MAX, bestRoot = notes[0], bestChord = kChordMaj;
   for (int base = std::max(0, static_cast<int>(notes[0]) - 24); base <= notes[0]; ++base)
     for (int chord = 0; chord < kChordValues; ++chord) {
+      const auto type = chordType(chord);
+      if (preserveIntervals && type < kChordMaj && type != kChordPower && type != kChordOctave)
+        continue;
       uint8_t ns[4]; const int count = chordNotes(base, chord, root, scale, ns);
       if (!count) continue;
       int matches = 0;
@@ -157,13 +172,24 @@ bool DiceMidiLibrary::pick(int genre, DiceRole role, uint32_t seed, DicePhrase& 
   return pickForStyle(genre, -1, role, seed, out);
 }
 
+bool DicePhraseSource::pickNamed(int genre, int style, DiceRole role, const char* label,
+                                 uint32_t seed, DicePhrase& out) const {
+  return pickForStyle(genre, style, role, seed, out) && nameMatches(out.name, label);
+}
+
 bool DiceMidiLibrary::pickForStyle(int genre, int style, DiceRole role, uint32_t seed, DicePhrase& out) const {
+  return pickNamed(genre, style, role, nullptr, seed, out);
+}
+
+bool DiceMidiLibrary::pickNamed(int genre, int style, DiceRole role, const char* label, uint32_t seed,
+                               DicePhrase& out) const {
   if (!valid() || genre < 0 || genre >= 9) return false;
   if (static_cast<int>(role) < 0 || static_cast<int>(role) >= kDiceRoles) return false;
   Rng rng(seed); const uint8_t* candidates[kDicePhraseCandidates] = {}; uint32_t found = 0;
   for (uint32_t i = 0; i < count_; ++i) {
     const uint8_t* e = data_ + kHead + i * kEntry;
-    if (e[2] != static_cast<uint8_t>(role) || !(u16(e) & (1u << genre))) continue;
+    if (e[2] != static_cast<uint8_t>(role) || !(u16(e) & (1u << genre)) ||
+        !nameMatches(reinterpret_cast<const char*>(e + 16), label)) continue;
     ++found;
     const int slot = diceCandidateSlot(found, rng.below(found));
     if (slot >= 0) candidates[slot] = e;
@@ -188,7 +214,8 @@ bool DiceMidiLibrary::pickForStyle(int genre, int style, DiceRole role, uint32_t
 }
 
 DicePhraseResult diceWritePhrase(const DicePhrase& ph, DiceRole role, Step* out, int len,
-                                Resolution res, uint8_t root, ScaleType scale, const Instrument* kit) {
+                                Resolution res, uint8_t root, ScaleType scale, const Instrument* kit,
+                                bool preserveIntervals) {
   DicePhraseResult result;
   if (!out || len < 1 || len > kMaxSteps || !ph.count || ph.count > kDiceMidiEvents || !ph.bars ||
       ph.bars > 8 || ph.root > 11 || ph.scale >= static_cast<int>(ScaleType::Count)) return result;
@@ -225,7 +252,7 @@ DicePhraseResult diceWritePhrase(const DicePhrase& ph, DiceRole role, Step* out,
           if (!filled(lane)) { ++result.dropped; continue; }
           setLane(st, lane, true);
         } else {
-          const int note = scaleNote(ev.note, ph, root, scale);
+          const int note = scaleNote(ev.note, ph, root, preserveIntervals ? ScaleType::Chromatic : scale);
           bool exists = false; for (int k = 0; k < n; ++k) exists |= pitches[k] == note;
           if (!exists && n < 32) pitches[n++] = static_cast<uint8_t>(note);
         }
@@ -236,7 +263,8 @@ DicePhraseResult diceWritePhrase(const DicePhrase& ph, DiceRole role, Step* out,
         std::sort(pitches, pitches + n);
         st.note = pitches[role == DiceRole::Bass ? 0 : n - 1];
         st.vel = static_cast<uint8_t>(velocity);
-        if (role == DiceRole::Chords && n > 1) result.approximate |= fitChord(pitches, n, root, scale, st);
+        if (role == DiceRole::Chords && n > 1)
+          result.approximate |= fitChord(pitches, n, root, scale, preserveIntervals, st);
         else if (n > 1) result.approximate = true;
         put(st, Fx::GAT, nearestGate(duration, static_cast<int64_t>(q) * kPpqn));
         durationAt[step] = static_cast<uint16_t>(duration);

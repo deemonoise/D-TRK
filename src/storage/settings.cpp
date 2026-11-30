@@ -28,6 +28,21 @@ void saveSetting(const char* key, uint8_t v) {
   p.end();
 }
 
+uint16_t loadSettingWord(const char* key, uint16_t fallback) {
+  Preferences p;
+  if (!p.begin(kNs, true)) return fallback;
+  const uint16_t value = p.getUShort(key, fallback);
+  p.end();
+  return value;
+}
+
+void saveSettingWord(const char* key, uint16_t value) {
+  Preferences p;
+  if (!p.begin(kNs, false)) return;
+  p.putUShort(key, value);
+  p.end();
+}
+
 uint8_t loadTheme(uint8_t fallback) {
   Preferences p;
   if (!p.begin(kNs, true)) return fallback;

@@ -11,6 +11,8 @@ namespace storage {
 // Any small device setting by NVS key (up to 15 characters); fallback when nothing is stored yet.
 uint8_t loadSetting(const char* key, uint8_t fallback);
 void saveSetting(const char* key, uint8_t v);
+uint16_t loadSettingWord(const char* key, uint16_t fallback);
+void saveSettingWord(const char* key, uint16_t value);
 
 // Colour theme index (ui::themeAt); fallback when nothing is stored yet.
 uint8_t loadTheme(uint8_t fallback);

@@ -1,7 +1,8 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
-#include "dice_recipes.h"
+#include "dice_menu.h"
+#include "model.h"
 #include "scale.h"
 
 namespace mt {
@@ -27,6 +28,9 @@ struct DicePhraseSource {
     (void)style;
     return pick(genre, role, seed, out);
   }
+  // A vetted source can match a label without exchanging its MIDI payload with the project.
+  virtual bool pickNamed(int genre, int style, DiceRole role, const char* label, uint32_t seed,
+                         DicePhrase& out) const;
   virtual ~DicePhraseSource() = default;
 };
 // Shared bounded candidate selection for the memory view and streamed SD reader.
@@ -48,6 +52,8 @@ class DiceMidiLibrary final : public DicePhraseSource {
   uint32_t count() const { return count_; }
   bool pick(int genre, DiceRole role, uint32_t seed, DicePhrase& out) const override;
   bool pickForStyle(int genre, int style, DiceRole role, uint32_t seed, DicePhrase& out) const override;
+  bool pickNamed(int genre, int style, DiceRole role, const char* label, uint32_t seed,
+                 DicePhrase& out) const override;
  private:
   const uint8_t* data_ = nullptr;
   uint32_t count_ = 0;
@@ -56,5 +62,6 @@ struct DicePhraseResult { bool changed = false, approximate = false; uint16_t dr
 // Repeats/clips a phrase to the destination, scales pitches, preserves velocity, GAT and NDG.
 // Chords choose the closest representable voicing, explicitly reporting any simplification.
 DicePhraseResult diceWritePhrase(const DicePhrase& phrase, DiceRole role, Step* out, int len,
-                                Resolution res, uint8_t root, ScaleType scale, const Instrument* kit);
+                                Resolution res, uint8_t root, ScaleType scale, const Instrument* kit,
+                                bool preserveIntervals = false);
 }  // namespace mt

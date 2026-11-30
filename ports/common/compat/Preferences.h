@@ -44,6 +44,11 @@ class Preferences {
     return getBytes(key, &v, 1) == 1 ? v : def;
   }
   void putUChar(const char* key, uint8_t v) { putBytes(key, &v, 1); }
+  uint16_t getUShort(const char* key, uint16_t def) const {
+    uint16_t v;
+    return getBytes(key, &v, sizeof(v)) == sizeof(v) ? v : def;
+  }
+  void putUShort(const char* key, uint16_t v) { putBytes(key, &v, sizeof(v)); }
   void remove(const char* key) {
     std::error_code ec;
     fs::disk::remove(dir_ / key, ec);

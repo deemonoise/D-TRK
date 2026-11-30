@@ -478,7 +478,7 @@ void ProjScreen::afterDice(uint8_t layers) {
 
 void ProjScreen::roll(const mt::DiceOpts& o) {
   // The reserved workspace is leased only during generation and returned before engine messages.
-  const uint32_t seed = o.seed ? o.seed : esp_random() % 999999u + 1u;
+  const uint32_t seed = o.seed ? o.seed : esp_random() % mt::kDiceSeedMax + 1u;
   mt::DiceResult r;
   uint8_t applied = 0;
   {
@@ -502,7 +502,7 @@ void ProjScreen::roll(const mt::DiceOpts& o) {
     engine::lockProject();
     uint16_t pb = 0;
     applied = mt::diceApply(p, *dice, engine::savedBpm(pb) ? pb : 0);
-    evoClearTracks(dice->patMask);
+    if (applied) evoClearTracks(dice->patMask);
     engine::unlockProject();
     if (!applied) {
       app_.toast(r.missingMask ? "DICE: TRACKS PROTECTED" : "DICE: NOTHING TO CHANGE");
@@ -510,13 +510,13 @@ void ProjScreen::roll(const mt::DiceOpts& o) {
       return;
     }
   } // draft memory is no longer retained
-  diceDlg_.usedSeed(seed,r.variant);
+  diceDlg_.usedSeed(r.seed,r.variant);
   afterDice(applied);
   const int preview=dice_dialog::audition(o,applied,app_.editPattern(),r.first);
   if(preview>=0) engine::postWait(engine::Cmd::SelectPattern,static_cast<uint16_t>(preview));
   char msg[48];
   const auto& current=app_.project();
-  dice_dialog::rollSummary(msg,sizeof(msg),applied,current.scaleRoot,current.scaleType,seed,o.seed!=0,r.missingMask!=0,o.change);
+  dice_dialog::rollSummary(msg,sizeof(msg),applied,current.scaleRoot,current.scaleType,r.seed,o.seed!=0,r.missingMask!=0,o.change);
   app_.toast(msg);
 }
 

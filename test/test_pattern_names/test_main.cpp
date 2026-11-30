@@ -138,6 +138,31 @@ void test_dice_noop_keeps_correct_name_undo() {
   TEST_ASSERT_TRUE(diceUndo(p,snap));
   for(int i=0;i<kPatterns;++i){char name[17];snprintf(name,sizeof(name),"Section-%02d",i+1);TEST_ASSERT_EQUAL_STRING(name,p.patterns[i].name);}
 }
+void test_dice_new_take_can_be_replayed_with_its_reported_seed() {
+  static DiceSnap snap;
+  for (uint32_t candidate : {17321u, kDiceSeedMax}) {
+    p.reset();
+    DiceOpts opts;
+    opts.variant = kDiceVariantAuto;
+    const auto first = diceDraft(p, opts, 0, candidate, snap);
+    opts.avoidVariant = first.variant;
+    const auto next = diceRoll(p, opts, 0, candidate, snap);
+    TEST_ASSERT_NOT_EQUAL(first.variant, next.variant);
+    TEST_ASSERT_NOT_EQUAL(candidate, next.seed);
+    TEST_ASSERT_TRUE(next.seed >= 1u && next.seed <= kDiceSeedMax);
+    Sink generated;
+    TEST_ASSERT_TRUE(saveProject(p, generated));
+
+    p.reset();
+    opts.seed = next.seed;
+    const auto replay = diceRoll(p, opts, 0, 1, snap);
+    TEST_ASSERT_EQUAL(next.seed, replay.seed);
+    TEST_ASSERT_EQUAL(next.variant, replay.variant);
+    Sink replayed;
+    TEST_ASSERT_TRUE(saveProject(p, replayed));
+    TEST_ASSERT_TRUE(generated.bytes == replayed.bytes);
+  }
+}
 int main(){UNITY_BEGIN();
  RUN_TEST(test_loaded_pattern_name_survives_saving_an_empty_pattern);
  RUN_TEST(test_short_pattern_names_chunk_is_rejected);
@@ -149,4 +174,5 @@ int main(){UNITY_BEGIN();
  RUN_TEST(test_dice_names_each_form_and_undo_restores_original_labels);
  RUN_TEST(test_partial_and_nonpattern_dice_rolls_preserve_names);
  RUN_TEST(test_dice_noop_keeps_correct_name_undo);
+ RUN_TEST(test_dice_new_take_can_be_replayed_with_its_reported_seed);
  return UNITY_END();}

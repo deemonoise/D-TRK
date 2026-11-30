@@ -2147,49 +2147,32 @@ The project stores the name and the table itself: it plays in tune without the f
 
 ### Dice
 
-**DICE** in the PROJ header (or a long encoder press on PROJ) opens the generator. B or a long press closes it. The menu offers **46 styles across ten genres**, with **16 variants per style**. The genres are Acid, Techno, Drum & Bass, Trance, Hardcore & Gabber, IDM, Ambient, Industrial, UK Garage and Rave. Full-On is under Trance. Genre Lab supplies the source rhythms and instrument descriptions. [Source guide](https://claude.ai/artifact/UeVf5nnXrrpLsn3fHgb9xh)
+**DICE** in the PROJ header (or a long encoder press on PROJ) opens the generator. B or a long press closes it. The menu offers **46 styles across ten groups**: Acid, Techno, Drum & Bass, Trance, Hardcore & Gabber, IDM, Ambient, Industrial, UK Garage and Rave. Each style has its own tempo range, harmony, six-track ensemble, drum kit, motif language, section forms and seeded variations.
 
 | Row | Action |
 |---|---|
-| Genre / Style | Select a genre and style. Changing the genre selects its first style. |
-| Variant | AUTO chooses one of16 rhythm/character variants from the seed; NEW avoids the preceding variant. Melodies are generated separately. |
-| Key | AUTO chooses a seeded tonic and compatible mode on full ALL/TEMPO rolls; NEW avoids the previous ones. KEEP preserves the project key. Partial rolls,SOUNDS and PATTERNS always retain it. |
-| Target | ALL or T1–T6, with the destination role name. Percussion shares DRUMS / KIT on T1, followed by pitched voices. Single targets preserve other parts, headers, tempo, scale and song. |
-| Notes | NEW creates fresh parts. DYNAMICS changes some existing velocities; BLEND replaces some events. Both retain sounds,key,tempo and grid. |
+| Group / Style | Select a group and style. Changing the group selects its first style. |
+| Variant | AUTO picks a seeded take and NEW avoids repeating the previous take; TAKE 01–16 selects a specific take. |
+| Key | AUTO chooses a seeded tonic and style-appropriate mode on full ALL/TEMPO rolls; KEEP preserves the project key. Partial rolls, SOUNDS and PATTERNS always retain it. |
+| Target | ALL or T1–T6, with the role name. Percussion shares DRUMS / KIT on T1 (or ambient texture in beatless styles), followed by pitched voices. Single targets preserve other parts, headers, tempo, scale and song. |
+| Notes | NEW creates fresh parts. DYNAMICS changes velocities; BLEND replaces part of the steps. Both retain sounds, key, tempo and grid. |
 | Form | **CLASSIC**: MAIN / FILL / BREAK / DROP. **DEVELOP**: INTRO / MAIN / VAR / OUTRO. **ARRANGE**: INTRO / MAIN / BREAK / BUILD / DROP / OUTRO. ARRANGE uses P01–P06 for full NEW pattern rolls; other requests use P01–P04. |
-| Feel | 0–100: small additional timing offsets. 0 retains authored attack positions. |
-| Density | Note density for NEW. SPARSE thins softer hits, NORMAL uses the source density, and BUSY adds repeats. Each setting works with the fresh phrasing at high Variety. |
-| Variety | 0–100, default 35. At 0 the source contour follows the selected key. Up to 60, Dice develops notes on the source attack grid. Above 60 a full NEW roll progressively rewrites the rhythm and contour of phrases. At 100 it uses the new idea in every eligible bar. ARRANGE can also choose a different song chain when Song is enabled. |
-| Length | AUTO, 16, 32, 64, 128. Repeats/crops the theme. Locks and partial changes preserve existing headers and track speeds. |
-| Scope | ALL, TEMPO (BPM and new key), SOUNDS (recipe-built timbres), PATTERNS. Explicit TEMPO changes global settings independently of track locks. |
-| Song | ON builds a chain from the selected sections. Locks, single targets and DYNAMICS / BLEND preserve the song. |
+| Feel | 0–100: micro-timing humanization and groove swing. |
+| Density | Note density for NEW: SPARSE, NORMAL or BUSY. |
+| Variety | 0–100, default 35: controls harmonic, rhythmic and melodic variation across bars and sections. |
+| Length | AUTO, 16, 32, 64, 128. Locks and partial changes preserve existing headers and track speeds. |
+| Scope | ALL, TEMPO (BPM and new key), SOUNDS (style timbres), PATTERNS. Explicit TEMPO changes global settings independently of track locks. |
+| Song | ON builds a song chain from the generated sections. Locks, single targets and DYNAMICS / BLEND preserve the song. |
 | Clean | ON resets changed tracks' old settings when loading sounds; OFF retains them. Master effects are preserved. |
 | Seed mode / Seed | NEW draws a seed per ROLL; FIXED reproduces the result with the same settings and starting project. Editing the number enables FIXED. Range 1–999999. |
 | Lock T1–T6 | Preserves the track sound, notes, mute, GEN and MUT. DRUMS protects the whole KIT and its lane instruments. Locked full rolls preserve headers, tempo, key and song. |
 | ROLL / CLOSE | Generate and keep the window open / close it. |
 
+**Arrangement & sound:** Dice builds six complementary tracks — a 6-lane KIT (or 4-lane when slots are scarce) in **I25–I32** plus melodic bass, chords, lead, arp, counter-melody or texture voices in **I1–I24** using the native SYNTH, FM, DRUM, STRING and CHIP engines (including wavetables, HyperSaw, modal percussion, Ladder/MS-20/BP filters and sidechain follower routing). Each roll varies compositional archetype, phrase texture, bass pattern, drum groove, chord progression with voice leading, and instrument timbre shading while staying within the chosen style.
 
-**Six-part hybrid.** Native pitched recipe voices are retained and percussion shares one KIT. Empty tracks receive complementary bass, chords, lead, arp, counter-melody or FX parts. Acid House becomes DRUMS / Bass / Stab / LEAD / ARP / FX. Ambient and noise styles receive sparse pads/textures; recipes with six pitched voices retain all six. Supplements reuse the BASS/ARP rhythm generators and shared harmony, with quieter recipe-built catalogue timbres. Tracks 7–16 and patterns beyond the displayed range are preserved. SOUNDS builds timbres from explicit FM, DRUM, SYNTH, STRING or CHIP parameters: machines/oscillators, envelopes, filter and modulation follow the recipe. These are our interpretations of the guide’s sample descriptions; no factory preset selection is used. Polyphonic chords receive level compensation; the default stab has a softer filter and short tail. The synthesizer engine and project format are unchanged.
+**Project protection:** Tracks 7–16, patterns beyond the displayed range, and instruments referenced by other or locked tracks (including KIT lanes) are preserved; **PARTIAL** indicates skipped protected tracks or unavailable slots. Written tracks have GEN and MUT turned off.
 
-**Music and sound:** rhythms, velocities, relative notes, probability, A:B/FILL conditions, repeats, supported parameter locks, track lengths and speeds are carried over. Grid conversion considers track speed and NDG. Chord type follows the sound character (triad, seventh or explicitly described major/minor 7/9); single plucks stay single. Pads receive a long gate. Bass and melody gates follow the space before the next attack. Noise FX hits in the kit use a short damped rimshot. Sections thin the source theme and withdraw parts towards the end of OUTRO. On full WILD rolls with Variety above zero, FILL, VAR and BUILD can lead into the next section with a solo snare double, two percussion accents, a short rest or the original groove. The choice follows drum density and the next bass entry. Supplements enter gradually, leave more space in MAIN and develop in FILL/VAR/DROP. For the source contour,choose an explicit variant,NORMAL density,Feel0,Variety0 and Key KEEP with the guide tonic/mode; the full MAIN is the first CLASSIC pattern or second DEVELOP/ARRANGE pattern.
-
-The source actually describes **Model:Samples**. Its samples, vocals, slicing, reverse audio and exact parameter curves are interpreted through numerical synthesis recipes. Some source variants are algorithmic.
-
-With **ALL**, **Clean ON** and **Variety above 0**, Dice balances its six parts for the chosen genre. Acid puts accented filter movement and slides on the 303. Techno delays bass attacks that share a step with the kick and ducks the bass as the kit hits. Trance brings the lead forward and gives the arp room to answer. In Ambient recipes without a kick, DEVELOP and ARRANGE space out percussive textures.
-
-Jump Up gives the sub and formant response separate tracks. Dark Psy leaves space for three bass sixteenths after the kick. Each bass note retriggers a sine and a quieter triangle an octave above it. Minimal Techno keeps its loop dry and its added parts quiet. In DEVELOP and ARRANGE, Dub Techno develops a motif over held chords and adds a short answer at the transition. Liquid DnB places warm harmony over a dry sub and rolling break.
-
-KIT steps share FX and send buses. Conflicting per-lane conditions/probability are resolved deterministically; differing ratchet/tone locks are not applied to the whole KIT, so an unconditional kick is neither repeated nor suppressed. ACC represents quieter hits, and KIT sends average the source voices.
-
-**Instrument allocation:** track instruments and the KIT container use I1–I24; KIT child drums use **I25–I32** exclusively. A sound roll moves old I5/I6 child mappings to this high bank. If protected instruments leave insufficient high slots, the whole KIT is skipped with PARTIAL; drums never fall back to the first slots. Loading an existing project does not rearrange it.
-
-**Project protection:** instruments referenced by another or locked track, including its KIT lanes, are protected. A free slot is used; otherwise the track is skipped. Existing KITs are protected from reinterpreting old lane masks as pitched notes: KIT ↔ pitched format changes with untouched parts are skipped. PATTERNS can map suitable percussion to a KIT lane; incompatible melodic parts are skipped. **PARTIAL** indicates protected tracks or unavailable slots.
-
-A full ROLL selects the generated MAIN so the result is immediately reachable without creating another project. Partial rolls retain the current section when it is in range, otherwise they select MAIN too. Play/stop state is preserved.
-
-ROLL shows its pattern range and asks `OVERWRITE Pxx-Pyy?` once per range while the window remains open if it contains data. Written tracks' GEN and MUT are disabled. The generator restores saved styles still in the menu. For a retired style it opens the first style in a compatible genre, or Acid if the old group has no match. The dialog retains no Undo/Redo or A/B snapshots; its temporary draft uses the shared reserved PSRAM workspace. The result message shows the style, actual variant number and seed.
-
-MIDI/HYBRID source selection is absent from this generator. Existing DML1 files and library upload utilities retain their original format independently of the new genre IDs.
+ROLL shows its pattern range and asks `OVERWRITE Pxx-Pyy?` once per range while the window remains open if it contains data. A full ROLL selects MAIN; playback state is preserved. The temporary draft uses the shared reserved PSRAM workspace only during generation (showing **NO MEMORY** if busy).
 
 <a id="bank"></a>
 
