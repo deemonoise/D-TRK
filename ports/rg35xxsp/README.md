@@ -24,6 +24,8 @@ In **MIX**, up and down adjust the master volume, while left and right move the 
 
 To exit, save with **FILE → Save**, then choose **Quit tracker**. If you have unsaved edits, **Keep editing** returns you to the project.
 
+To customize button bindings, use **FILE → SYSTEM → Buttons…** or edit `/userdata/saves/d-trk-rg35xxsp/settings/controls.cfg` (see the [handheld port guide](../common/README.md#remapping-buttons-controlscfg)).
+
 ## Display, audio and recording
 
 The launcher uses SDL Mali with sharp text on the built-in 640 × 480 display. Audio uses the system ALSA device `default` through KNULLI and PipeWire.

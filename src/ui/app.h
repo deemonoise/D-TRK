@@ -54,6 +54,8 @@ class App {
   void setTab(Tab t);
 #ifdef DTRK_BRICK
   std::function<void()> enterBrickPointer;
+  std::function<void()> enterBrickButtons;
+  std::function<bool()> brickButtonsCustom;
   bool cycleBrickTab(int delta);
   void cycleBrickPage(int delta);
   void moveBrickTrack(int delta);

@@ -22,6 +22,18 @@
 | Select | Shift. В GRID Select + A очищает, Select + B отменяет правку |
 | Start | Запуск или остановка воспроизведения |
 
+### Переназначение кнопок (R36S и клоны)
+
+Если часть кнопок не совпадает с вашим устройством, откройте **FILE → SYSTEM → Buttons… → Map buttons…**, чтобы привязать каждую кнопку прямо в D-TRK.
+
+Если крестовина или кнопки навигации вообще не работают, настройте их вручную в файле `saves/d-trk-rg351v/settings/controls.cfg` на карте с играми:
+
+1. Создайте `saves/d-trk-rg351v/settings/controls.cfg` с одной строкой `log = 1`.
+2. Запустите D-TRK, нажмите по очереди каждую кнопку, затем закройте приложение или выключите консоль.
+3. Откройте `saves/d-trk-rg351v/launcher.log` и перенесите коды из строк `Input raw:` (`b<n>`, `h<hat>.<маска>`, `a<n>+`/`a<n>-`) в `settings/controls.cfg`.
+
+Полный формат `controls.cfg` и пример см. в [общей документации портов](../common/README_ru.md#переназначение-кнопок-controlscfg). Чтобы вернуть стандартную раскладку RG351V, удалите `settings/controls.cfg` или выберите **Buttons… → Reset to defaults**.
+
 Проекты, сэмплы, пресеты и журнал запуска хранятся в `saves/d-trk-rg351v/` на той же карте. В **FILE → SYSTEM → Network file transfer…** показаны адрес и каталог данных. Для SSH включите **Options → Enable Remote Services** в ArkOS.
 
 Для USB MIDI используйте порт USB OTG. В штатной ArkOS для RG351V нет служб Bluetooth и PipeWire, которые D-TRK использует для BLE MIDI в KNULLI.

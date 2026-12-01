@@ -58,7 +58,7 @@ struct Scratch {
     auto pattern = (std::filesystem::temp_directory_path() / "d-trk-check-XXXXXX").string();
     if (!mkdtemp(pattern.data())) return false;
     path = pattern;
-    return setenv("DTRK_DATA", pattern.c_str(), 1) == 0;
+    return setenv("DTRK_DATA", pattern.c_str(), 1) == 0 && SDL_setenv("DTRK_DATA", pattern.c_str(), 1) == 0;
   }
   ~Scratch() {
     if (!path.empty()) {
@@ -69,7 +69,9 @@ struct Scratch {
 };
 bool checkOutputGain() {
   // Exercise the same live mapping as the playback callback, without changing system volume.
-  const auto file = std::filesystem::path(SDL_getenv("DTRK_DATA")) / "gain-test.bin";
+  const char* dataDir = std::getenv("DTRK_DATA");
+  if (!dataDir || !*dataDir) return false;
+  const auto file = std::filesystem::path(dataDir) / "gain-test.bin";
   std::ofstream writer(file, std::ios::binary);
   auto set = [&](uint32_t left, uint32_t right) {
     uint32_t pair[]{left, right};
@@ -148,6 +150,87 @@ bool checkHandheldInput(brick::Input& input, LGFX& lcd, ui::App& app) {
       return true;
     }
   }
+  return true;
+}
+bool checkButtonRemap(brick::Input& input, LGFX& lcd, ui::App& app) {
+  // Exercise interactive wizard capture (hat + buttons + axis + skip), persistence and reset.
+  input.startRemap(0);
+  if (!input.remapping() || !lcd.overlay) return false;
+  app.tick();  // Render the overlay at least once.
+
+  const SDL_JoystickID joyId = SDL_NumJoysticks() > 0 ? SDL_JoystickGetDeviceInstanceID(0) : 0;
+  auto sendHat = [&](uint8_t value) {
+    SDL_Event ev{};
+    ev.type = SDL_JOYHATMOTION;
+    ev.jhat.which = joyId;
+    ev.jhat.hat = 0;
+    ev.jhat.value = value;
+    input.event(ev);
+    ev.jhat.value = SDL_HAT_CENTERED;
+    input.event(ev);
+  };
+  auto sendButton = [&](uint8_t id) {
+    SDL_Event ev{};
+    ev.type = SDL_JOYBUTTONDOWN;
+    ev.jbutton.which = joyId;
+    ev.jbutton.button = id;
+    input.event(ev);
+    ev.type = SDL_JOYBUTTONUP;
+    input.event(ev);
+  };
+  auto sendAxis = [&](uint8_t axis, int16_t peak) {
+    SDL_Event ev{};
+    ev.type = SDL_JOYAXISMOTION;
+    ev.jaxis.which = joyId;
+    ev.jaxis.axis = axis;
+    ev.jaxis.value = peak;
+    input.event(ev);
+    ev.jaxis.value = 0;
+    input.event(ev);
+  };
+  auto sendKey = [&](SDL_Keycode key) {
+    SDL_Event ev{};
+    ev.type = SDL_KEYDOWN;
+    ev.key.keysym.sym = key;
+    input.event(ev);
+    ev.type = SDL_KEYUP;
+    input.event(ev);
+  };
+
+  // Up, Down, Left, Right via hat 0.
+  sendHat(SDL_HAT_UP);
+  sendHat(SDL_HAT_DOWN);
+  sendHat(SDL_HAT_LEFT);
+  sendHat(SDL_HAT_RIGHT);
+  // A, B, X, Y, L1, R1 via raw buttons.
+  for (uint8_t b = 0; b < 6; ++b) sendButton(b);
+  // L2, R2 via axes.
+  sendAxis(2, 30000);
+  sendAxis(5, 30000);
+  // Skip Select via Tab, bind Start to b9.
+  sendKey(SDLK_TAB);
+  sendButton(9);
+
+  if (input.remapping() || lcd.overlay || !input.customMap().active()) return false;
+  if (input.customMap().get(B::Up) != brick::Binding{brick::Binding::Kind::Hat, 0, SDL_HAT_UP}) return false;
+  if (input.customMap().get(B::A) != brick::Binding{brick::Binding::Kind::Button, 0, 0}) return false;
+  if (input.customMap().get(B::L2) != brick::Binding{brick::Binding::Kind::Axis, 2, 1}) return false;
+  if (input.customMap().get(B::Select).valid()) return false;
+  if (input.customMap().get(B::Start) != brick::Binding{brick::Binding::Kind::Button, 9, 0}) return false;
+
+  // Reload from controls.cfg and verify persistence.
+  input.reloadMapping();
+  if (!input.customMap().active() || input.customMap().mappedCount() != 13) return false;
+
+  // Cancel leaves existing mapping intact.
+  input.startRemap(0);
+  sendKey(SDLK_ESCAPE);
+  if (input.remapping() || lcd.overlay || !input.customMap().active()) return false;
+
+  // Reset deletes controls.cfg and restores built-in defaults.
+  input.resetMapping();
+  if (input.customMap().active() || std::filesystem::exists(brick::ButtonMap::configPath())) return false;
+  std::puts("Button remap wizard, controls.cfg persistence and reset OK");
   return true;
 }
 bool verify(brick::Controls& controls, ui::App& app, Device& device, LGFX& lcd) {
@@ -464,7 +547,10 @@ bool verify(brick::Controls& controls, ui::App& app, Device& device, LGFX& lcd) 
   if (app.tab() != ui::Tab::Grid || !lcd.overlay) return fail("pointer tab switch");
   tap(B::R2);
   if (lcd.overlay) return fail("exit touch pointer");
-  if (!openSystemRow(7)) return fail("FILE MIDI devices after touch pointer");
+  if (!openSystemRow(7) || !app.menu().isOpen()) return fail("FILE Buttons menu");
+  tap(B::B);
+  if (app.menu().isOpen()) return fail("close Buttons menu");
+  if (!openSystemRow(8)) return fail("FILE MIDI devices after Buttons");
   switchScreen(controls, B::R1);
   if (app.tab() != ui::Tab::File) return fail("MIDI devices keeps FILE focus");
   tap(B::B);
@@ -580,13 +666,17 @@ int run(bool test, bool fullscreen, bool headless) {
       SDL_Log("SELF-TEST failed: handheld raw controller mapping");
       return 1;
     }
+    if (!checkButtonRemap(input, lcd, *app)) {
+      SDL_Log("SELF-TEST failed: button remap wizard");
+      return 1;
+    }
     return verify(controls, *app, device, lcd) ? 0 : 1;
   }
   SDL_PauseAudioDevice(device.id, 0);
   while (!controls.exiting()) {
     SDL_Event e;
     while (!controls.exiting() && SDL_PollEvent(&e)) {
-      input.event(e);
+      if (input.event(e)) continue;
       switch (e.type) {
         case SDL_QUIT:
           controls.requestQuit();
@@ -607,6 +697,7 @@ int run(bool test, bool fullscreen, bool headless) {
           break;
       }
     }
+    input.tick();
     controls.tick();
     app->tick();
     SDL_Delay(2);

@@ -28,6 +28,78 @@
 
 **BANK and the on-screen QWERTY keyboard.** Use the D-pad to move between cells horizontally or vertically. In **INST**, press **X** to preview or **Select + X** to open the preset menu. For note and movement recording settings, open **GRID → X → Recording setup**.
 
+## Remapping buttons (`controls.cfg`)
+
+If your handheld uses a different button layout (for example, an R36S clone or an unlisted controller), you can remap all 14 buttons either inside D-TRK or by editing a text file on the SD card.
+
+### Option 1: In-app button wizard
+
+1. Open **FILE → SYSTEM → Buttons… → Map buttons…**.
+2. Press each requested control in order (**UP**, **DOWN**, **LEFT**, **RIGHT**, **A**, **B**, **X**, **Y**, **L1**, **R1**, **L2**, **R2**, **SELECT**, **START**). D-TRK detects raw SDL2 buttons, D-pad hats and analog axes/triggers automatically.
+3. Wait 6 seconds (or press **Tab** / **Space** on a keyboard) to skip a button your device does not have. Press **Esc** to cancel without saving.
+4. Once finished, D-TRK saves the layout to `settings/controls.cfg` inside the port's data directory and applies it immediately.
+
+To go back to the built-in layout, open **FILE → SYSTEM → Buttons… → Reset to defaults** or delete `settings/controls.cfg`.
+
+### Option 2: Manual `controls.cfg` (when buttons do not work yet)
+
+If the D-pad or buttons do not work well enough to reach **FILE → SYSTEM → Buttons…**, create or edit `settings/controls.cfg` in the port's data folder on the SD card:
+
+- **RG351V / R36S (ArkOS):** `saves/d-trk-rg351v/settings/controls.cfg`
+- **TrimUI Brick (KNULLI):** `/userdata/saves/d-trk/settings/controls.cfg`
+- **RG35XXSP (KNULLI):** `/userdata/saves/d-trk-rg35xxsp/settings/controls.cfg`
+
+#### Finding your device's button codes
+
+1. Create `settings/controls.cfg` containing a single line:
+   ```ini
+   log = 1
+   ```
+2. Launch D-TRK on the handheld and press each button once in a known order (for example: Up, Down, Left, Right, A, B, X, Y, L1, R1, L2, R2, Select, Start).
+3. Exit D-TRK (or power off the device) and open `launcher.log` in the same data folder.
+4. Look for the `Input:` and `Input raw:` lines — each line gives the exact code to copy into `controls.cfg`:
+   ```text
+   INFO: Input: opened "My Handheld" guid=... buttons=16 hats=1 axes=4 mode=raw
+   INFO: Input raw: h0.1
+   INFO: Input raw: h0.4
+   INFO: Input raw: b0
+   INFO: Input raw: a2+
+   ```
+
+#### File format
+
+Each line has the form `action = code`. Comments start with `#` or `;`.
+
+| Code | Meaning | Example |
+|---|---|---|
+| `b<n>` | Raw joystick button number `n` | `b0`, `b12` |
+| `h<hat>.<mask>` | D-pad hat direction (`1`=up, `2`=right, `4`=down, `8`=left) | `h0.1`, `h0.4`, `h0.8`, `h0.2` |
+| `a<n>+` / `a<n>-` | Analog axis or trigger positive / negative side | `a1-`, `a1+`, `a2+` |
+| `none` | Unbound | `none` |
+
+Example `settings/controls.cfg`:
+
+```ini
+# D-TRK handheld button mapping
+# Remove or set log = 0 once everything works.
+up = h0.1
+down = h0.4
+left = h0.8
+right = h0.2
+a = b0
+b = b1
+x = b2
+y = b3
+l1 = b4
+r1 = b5
+l2 = b10
+r2 = b11
+select = b7
+start = b6
+```
+
+Save the file and launch D-TRK. As long as at least one valid binding is present in `settings/controls.cfg`, D-TRK uses your custom layout instead of the built-in mapping. Delete `settings/controls.cfg` to restore the defaults.
+
 ## Bluetooth MIDI
 
 Enable Bluetooth in KNULLI. Put the controller in BLE MIDI discovery mode, then open **FILE → SYSTEM → MIDI devices… → Add device…** in D-TRK. Select the controller by name and choose **IN** for a controller or **OUT** for a sound module. The Avatar EMP-16 appears as **MIDI PAD-01** when its **WIRELESS** indicator blinks.
@@ -45,7 +117,7 @@ On **FILE**, use **Save As…** to save the project under a new name, **Save** t
 You need a C++17 compiler, Make and SDL2 with `sdl2-config` on your PATH. Run these commands from the repository root.
 
 ```sh
-make -C ports/common -j4 all check-navigation check-engine check-render check-battery check-peripherals
+make -C ports/common -j4 all check-navigation check-engine check-render check-battery check-peripherals check-buttons
 target/ports/native/d-trk --self-test
 target/ports/native/d-trk --windowed
 python3 -m unittest discover -s ports/common/tests

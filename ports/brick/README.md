@@ -26,6 +26,8 @@ In **MIX**, up and down adjust the master volume, while left and right move the 
 
 To exit, save with **FILE → Save**, then choose **Quit tracker**. If you have unsaved edits, **Keep editing** returns you to the project.
 
+To customize button bindings, use **FILE → SYSTEM → Buttons…** or edit `/userdata/saves/d-trk/settings/controls.cfg` (see the [handheld port guide](../common/README.md#remapping-buttons-controlscfg)).
+
 ## Audio and recording
 
 The Brick audio engine allocates up to 64 voices. How many notes can sound at once depends on the instruments, effects and modulation. When the budget fills, the synthesizer releases voices according to its usual priority rules.

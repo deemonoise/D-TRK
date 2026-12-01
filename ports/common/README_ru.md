@@ -28,6 +28,78 @@
 
 **BANK и экранная клавиатура QWERTY.** Стрелки двигают выделение между соседними ячейками по горизонтали и вертикали. В **INST** нажмите **X** для предпрослушивания или **Select + X** для меню пресетов. Настройки записи нот и движений доступны через **GRID → X → Recording setup**.
 
+## Переназначение кнопок (`controls.cfg`)
+
+Если у консоли нестандартная раскладка кнопок (например, клон R36S или другая неподдерживаемая модель), все 14 кнопок можно переназначить прямо в D-TRK или через текстовый файл на карте памяти.
+
+### Способ 1: мастер настройки внутри D-TRK
+
+1. Откройте **FILE → SYSTEM → Buttons… → Map buttons…**.
+2. Нажмите по очереди каждую запрошенную кнопку (**UP**, **DOWN**, **LEFT**, **RIGHT**, **A**, **B**, **X**, **Y**, **L1**, **R1**, **L2**, **R2**, **SELECT**, **START**). D-TRK автоматически распознаёт сырые кнопки SDL2, крестовину (hat) и аналоговые оси/триггеры.
+3. Подождите 6 секунд (или нажмите **Tab** / **Space** на клавиатуре), чтобы пропустить отсутствующую на устройстве кнопку. **Esc** отменяет настройку без сохранения.
+4. После завершения D-TRK сохранит раскладку в `settings/controls.cfg` внутри каталога данных порта и сразу применит её.
+
+Чтобы вернуть встроенную раскладку, выберите **FILE → SYSTEM → Buttons… → Reset to defaults** или удалите файл `settings/controls.cfg`.
+
+### Способ 2: ручное редактирование `controls.cfg` (если кнопки вообще не работают)
+
+Если крестовина или кнопки не работают и до **FILE → SYSTEM → Buttons…** не добраться, создайте или отредактируйте файл `settings/controls.cfg` в каталоге данных порта на карте памяти:
+
+- **RG351V / R36S (ArkOS):** `saves/d-trk-rg351v/settings/controls.cfg`
+- **TrimUI Brick (KNULLI):** `/userdata/saves/d-trk/settings/controls.cfg`
+- **RG35XXSP (KNULLI):** `/userdata/saves/d-trk-rg35xxsp/settings/controls.cfg`
+
+#### Как узнать коды кнопок своей консоли
+
+1. Создайте `settings/controls.cfg` с одной строкой:
+   ```ini
+   log = 1
+   ```
+2. Запустите D-TRK на консоли и нажмите каждую кнопку по одному разу в известном порядке (например: Вверх, Вниз, Влево, Вправо, A, B, X, Y, L1, R1, L2, R2, Select, Start).
+3. Закройте D-TRK (или выключите консоль) и откройте файл `launcher.log` в том же каталоге данных.
+4. Найдите строки `Input:` и `Input raw:` — в них указаны точные коды, которые нужно перенести в `controls.cfg`:
+   ```text
+   INFO: Input: opened "My Handheld" guid=... buttons=16 hats=1 axes=4 mode=raw
+   INFO: Input raw: h0.1
+   INFO: Input raw: h0.4
+   INFO: Input raw: b0
+   INFO: Input raw: a2+
+   ```
+
+#### Формат файла
+
+Каждая строка имеет вид `действие = код`. Комментарии начинаются с `#` или `;`.
+
+| Код | Значение | Пример |
+|---|---|---|
+| `b<n>` | Номер сырой кнопки джойстика `n` | `b0`, `b12` |
+| `h<hat>.<маска>` | Направление крестовины (`1`=вверх, `2`=вправо, `4`=вниз, `8`=влево) | `h0.1`, `h0.4`, `h0.8`, `h0.2` |
+| `a<n>+` / `a<n>-` | Положительное или отрицательное направление оси / триггера | `a1-`, `a1+`, `a2+` |
+| `none` | Кнопка не назначена | `none` |
+
+Пример `settings/controls.cfg`:
+
+```ini
+# Раскладка кнопок D-TRK
+# После настройки удалите строку log = 1 или укажите log = 0.
+up = h0.1
+down = h0.4
+left = h0.8
+right = h0.2
+a = b0
+b = b1
+x = b2
+y = b3
+l1 = b4
+r1 = b5
+l2 = b10
+r2 = b11
+select = b7
+start = b6
+```
+
+Сохраните файл и запустите D-TRK. Пока в `settings/controls.cfg` есть хотя бы одно корректное назначение, D-TRK использует вашу раскладку вместо встроенной. Чтобы вернуться к стандартной раскладке, удалите `settings/controls.cfg`.
+
 ## Bluetooth MIDI
 
 Включите Bluetooth в KNULLI. Переведите контроллер в режим обнаружения BLE MIDI и откройте **FILE → SYSTEM → MIDI devices… → Add device…** в D-TRK. Выберите устройство по имени и задайте **IN** для контроллера или **OUT** для звукового модуля. Avatar EMP-16 появляется как **MIDI PAD-01**, когда мигает индикатор **WIRELESS**.
@@ -45,7 +117,7 @@ D-TRK подключается после выбора и восстанавли
 Нужны компилятор C++17, Make и SDL2 с `sdl2-config` в PATH. Выполните команды из корня репозитория.
 
 ```sh
-make -C ports/common -j4 all check-navigation check-engine check-render check-battery check-peripherals
+make -C ports/common -j4 all check-navigation check-engine check-render check-battery check-peripherals check-buttons
 target/ports/native/d-trk --self-test
 target/ports/native/d-trk --windowed
 python3 -m unittest discover -s ports/common/tests

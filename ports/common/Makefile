@@ -58,7 +58,7 @@ $(BUILD)/core/%.o: $(CORE)/%.cpp $(COMMON)/Makefile
 
 -include $(OBJECTS:.o=.d)
 
-CHECKS := check-render check-engine check-peripherals check-battery check-navigation
+CHECKS := check-render check-engine check-peripherals check-battery check-navigation check-buttons
 .PHONY: $(CHECKS)
 $(CHECKS): %: $(BUILD)/%
 	"$<"

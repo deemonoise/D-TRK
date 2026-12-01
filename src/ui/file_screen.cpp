@@ -1138,6 +1138,12 @@ void FileScreen::initSystem() {
 #ifdef DTRK_BRICK
   for (SysRow row : {kPreview, kPerfVis, kTheme, kAutosave}) sysParams_[row].brickCoarse = false;
   sysParams_[kTouchPointer] = {"Touch pointer", nullptr, nullptr};
+  sysParams_[kButtons] = {"Buttons...",
+                          [this](char* o, int n) {
+                            snprintf(o, n, "%s",
+                                     (app_.brickButtonsCustom && app_.brickButtonsCustom()) ? "CUSTOM" : "DEFAULT");
+                          },
+                          nullptr};
   sysParams_[kWifiRow] = {"Network file transfer...",nullptr,nullptr};
   sysParams_[kUpdSynth] = {"App updates", [](char* o,int n){snprintf(o,n,"KNULLI PORTS");}, nullptr};
 #else
@@ -1191,6 +1197,9 @@ void FileScreen::sysAction(int row) {
 #ifdef DTRK_BRICK
   if (row == kTouchPointer) {
     if (app_.enterBrickPointer) app_.enterBrickPointer();
+  }
+  else if (row == kButtons) {
+    if (app_.enterBrickButtons) app_.enterBrickButtons();
   }
   else if(row==kUpdSynth) startWifi();
 #else

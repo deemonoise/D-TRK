@@ -1,15 +1,17 @@
 #pragma once
+#include "button_map.h"
 #include <SDL.h>
 #include <array>
 #include <cstdint>
+#include <string>
 
 class LGFX;
+class LGFX_Sprite;
 namespace ui {
 class App;
 }
 
 namespace brick {
-enum class Button { Down, Up, Left, Right, B, A, Y, X, L1, R1, L2, R2, Select, Start, Count };
 
 class Controls {
  public:
@@ -20,6 +22,8 @@ class Controls {
   void requestQuit();
   void tick();
   bool exiting() const;
+  ui::App& app() { return app_; }
+  LGFX& display() { return display_; }
 
  private:
   void tap();
@@ -42,15 +46,50 @@ class Input {
  public:
   explicit Input(Controls& controls);
   ~Input();
-  void event(const SDL_Event& ev);
+  bool event(const SDL_Event& ev);
+  void tick();
+
+  void openButtonMenu();
+  void startRemap(uint32_t settleMs = 300);
+  void cancelRemap();
+  void resetMapping();
+  void reloadMapping();
+
+  bool remapping() const { return remapping_; }
+  const ButtonMap& customMap() const { return customMap_; }
 
  private:
+  static constexpr std::size_t kMaxHats = 4;
+  static constexpr uint32_t kStepTimeoutMs = 6000;
+  static constexpr uint32_t kNextSettleMs = 250;
+
   void open(int index);
   void close();
+  void calibrateAxes();
+  bool shouldLogRaw() const;
+  void logRawBinding(Binding binding) const;
+  bool remapEvent(const SDL_Event& ev);
+  void captureBinding(Binding binding);
+  void skipRemapStep();
+  void finishRemap();
+  void drawRemapOverlay(LGFX_Sprite& s) const;
+
   Controls& controls_;
   SDL_GameController* controller_ = nullptr;
   SDL_Joystick* joystick_ = nullptr;
   SDL_JoystickID id_ = -1;
-  uint8_t hat_ = 0;
+  std::array<uint8_t, kMaxHats> hats_{};
+  AxisTracker axisTracker_;
+  ButtonMap customMap_;
+
+  bool remapping_ = false;
+  std::size_t remapStep_ = 0;
+  uint32_t ignoreUntil_ = 0;
+  uint32_t stepDeadline_ = 0;
+  int lastCountdownSec_ = -1;
+  uint32_t settleMs_ = kNextSettleMs;
+  ButtonMap draft_;
+  std::string lastMappedText_;
 };
+
 }  // namespace brick

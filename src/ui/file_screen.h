@@ -73,7 +73,7 @@ class FileScreen : public Screen {
   enum SysRow : int {
     kPhones, kPreview, kPerfVis, kTheme, kAutosave, kWifiRow,
 #ifdef DTRK_BRICK
-    kTouchPointer,
+    kTouchPointer, kButtons,
 #endif
     kMidiRow, kUpdSynth, kDiagnostics,
     kFirmware, kSynthFw, kCard, kSamples, kLink, kLastReset, kAudioRam, kRamMin, kBattery, kCpuProf, kDiagBack, kSysRows
