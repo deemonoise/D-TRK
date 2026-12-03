@@ -6,7 +6,7 @@
 
 A pocket 16-track tracker with a built-in synthesizer. Built on the **WT32-SC01 Plus** (ESP32-S3, 480×320 touchscreen) plus a **Teensy 4.1** synth board: an encoder, Play, Shift, A and B buttons and 8 mechanical track buttons. With A / B the tracker works almost without the touchscreen: navigation, editing and page switching are done with the encoder and buttons. Stereo sound at 44.1 kHz through a Teensy Audio Shield (SGTL5000) to headphones. MIDI OUT (TRS) sends notes, clock and Start / Stop. The firmware is open (GPL v3), and so is the 3D-printable enclosure (CERN-OHL-S).
 
-User manual: [docs/manual.md](docs/manual.md). Wiring: [docs/wiring.md](docs/wiring.md). Русская версия: [README_ru.md](README_ru.md).
+Demo video: [YouTube](https://www.youtube.com/watch?v=FvvStNYw0ig). User manual: [docs/manual.md](docs/manual.md). Wiring: [docs/wiring.md](docs/wiring.md). Handheld ports: [TrimUI Brick](ports/brick/README.md) · [RG35XXSP](ports/rg35xxsp/README.md) · [RG351V / R36S](ports/rg351v/README.md). Русская версия: [README_ru.md](README_ru.md).
 
 ## Features
 

@@ -6,7 +6,7 @@
 
 Карманный 16-дорожечный трекер со встроенным синтезатором. Собран на **WT32-SC01 Plus** (ESP32-S3, тач-экран 480×320) и синт-плате **Teensy 4.1**: энкодер, кнопки Play, Shift, A и B и 8 механических кнопок дорожек. С кнопками A / B трекером можно пользоваться почти без тачскрина: навигация, редактирование и переключение страниц делаются энкодером и кнопками. Звук стерео 44,1 кГц, через Teensy Audio Shield (SGTL5000) в наушники. MIDI OUT (TRS) отдаёт ноты, clock и Start / Stop. Прошивка открытая (GPL v3), корпус для 3D-печати тоже (CERN-OHL-S).
 
-Руководство пользователя: [docs/manual_ru.md](docs/manual_ru.md). Подключение: [docs/wiring_ru.md](docs/wiring_ru.md). English: [README.md](README.md).
+Демо-видео: [YouTube](https://www.youtube.com/watch?v=FvvStNYw0ig). Руководство пользователя: [docs/manual_ru.md](docs/manual_ru.md). Подключение: [docs/wiring_ru.md](docs/wiring_ru.md). Порты на консоли: [TrimUI Brick](ports/brick/README_ru.md) · [RG35XXSP](ports/rg35xxsp/README_ru.md) · [RG351V / R36S](ports/rg351v/README_ru.md). English: [README.md](README.md).
 
 ## Возможности
 
