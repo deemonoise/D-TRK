@@ -737,6 +737,9 @@ void MidiDialog::onInput(const hw::InputEvent& ev) {
   switch (ev.type) {
     case InputType::EncTurn:
       if (edit_ != kEditNone) editTurn(ev.delta);
+#ifdef DTRK_BRICK
+      else if (bar_ && ev.axis == hw::InputAxis::Horizontal) setPage(page_ + ev.delta);
+#endif
       else moveSel(ev.delta);
       break;
     case InputType::EditTurn:  // A + turn: the row's field, opened when none is (Shift: the second)

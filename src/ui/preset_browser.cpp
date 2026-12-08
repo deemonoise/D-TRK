@@ -54,6 +54,9 @@ void PresetBrowser::open(Mode mode, int instr) {
   if (blockBackup_) memcpy(blockBackup_, &app_.project().instruments[block_], mt::kKitBlock * sizeof(mt::Instrument));
   seqBefore_ = seqAfter_ = app_.editSeq();
   changed_ = false;
+#ifdef DTRK_BRICK
+  headerBtn_ = -1;
+#endif
   restore();
 }
 
@@ -80,6 +83,9 @@ void PresetBrowser::close(bool keep) {
   heap_caps_free(blockBackup_);
   blockBackup_ = nullptr;
   open_ = false;
+#ifdef DTRK_BRICK
+  headerBtn_ = -1;
+#endif
   app_.invalidate();
   if (onClose_) onClose_();
 }
@@ -144,6 +150,9 @@ bool PresetBrowser::atTop() const {
 void PresetBrowser::list(const char* cursor) {
   list_.clear();
   picked_ = -1;
+#ifdef DTRK_BRICK
+  headerBtn_ = -1;
+#endif
   if (inFactory_) {
     if (facType_ == mt::InstrType::Count) {
       for (int k = 0; k < mt::kInstrTypesUi; ++k) {
@@ -467,6 +476,49 @@ void PresetBrowser::onInput(const hw::InputEvent& ev) {
     kb_.onInput(ev);
     return;
   }
+#ifdef DTRK_BRICK
+  using hw::InputType;
+  if (headerBtn_ >= 0) {
+    switch (ev.type) {
+      case InputType::EncTurn:
+        if (ev.axis == hw::InputAxis::Horizontal) {
+          headerBtn_ += ev.delta;
+          if (headerBtn_ < 0) headerBtn_ = 0;
+          if (headerBtn_ > 2) headerBtn_ = 2;
+        } else if (ev.axis == hw::InputAxis::Vertical && ev.delta > 0) {
+          headerBtn_ = -1;
+        } else if (ev.axis == hw::InputAxis::Encoder) {
+          headerBtn_ = -1;
+          act(list_.onInput(ev));
+          return;
+        }
+        app_.invalidate();
+        return;
+      case InputType::EncClick:
+        button(headerBtn_);
+        app_.invalidate();
+        return;
+      case InputType::EncLong:
+        headerBtn_ = -1;
+        app_.invalidate();
+        return;
+      default:
+        return;
+    }
+  }
+  if (ev.type == InputType::EncTurn) {
+    if (ev.axis == hw::InputAxis::Horizontal && !ev.physicalShift) {
+      headerBtn_ = ev.delta > 0 ? 0 : 2;
+      app_.invalidate();
+      return;
+    }
+    if (ev.axis == hw::InputAxis::Vertical && ev.delta < 0 && !ev.shift && list_.sel() == 0) {
+      headerBtn_ = 0;
+      app_.invalidate();
+      return;
+    }
+  }
+#endif
   act(list_.onInput(ev));
 }
 
@@ -475,6 +527,9 @@ void PresetBrowser::onTouch(const TouchEvent& ev) {
     kb_.onTouch(ev, app_.shift());
     return;
   }
+#ifdef DTRK_BRICK
+  if (ev.type == TouchType::Tap) headerBtn_ = -1;
+#endif
   const int top = y0_ + kHeaderH;
   if (ev.type == TouchType::Tap && ev.y < top) {
     for (int b = 0; b < 3; ++b)
@@ -512,7 +567,13 @@ void PresetBrowser::drawHeader(LGFX_Sprite& s, int y0) {
   const bool delOk = i >= 0 && i < list_.count() && kindOf(i) == Kind::File;
   for (int b = 0; b < 3; ++b) {
     const int w = kBtnX1[b] - kBtnX[b];
-    s.fillRect(kBtnX[b], y0 + 2, w, kHeaderH - 8, kPlayBg);
+#ifdef DTRK_BRICK
+    const bool focused = headerBtn_ == b;
+#else
+    const bool focused = false;
+#endif
+    s.fillRect(kBtnX[b], y0 + 2, w, kHeaderH - 8, focused ? kSelBg : kPlayBg);
+    if (focused) s.drawRect(kBtnX[b], y0 + 2, w, kHeaderH - 8, kCursor);
     s.setTextColor(mode_ == Mode::Load && b == 1 && !delOk ? kDim : kCursor);
     s.drawString(labels[b], kBtnX[b] + (w - static_cast<int>(strlen(labels[b])) * kCharW) / 2, ty);
   }

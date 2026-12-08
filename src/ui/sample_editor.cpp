@@ -467,11 +467,25 @@ int SampleEditor::onInput(const hw::InputEvent& ev) {
   if (ev.type == InputType::EditCancel || ev.type == InputType::EncClick) holdMarker_ = false;
   if (list_.sel() == kMarkerRow && list_.editing() && ev.type == InputType::EncTurn) {
     if (!frames_ || !ev.delta) return 0;
-    const int dir = ev.delta < 0 ? -1 : 1;
+    const bool jumpOnset =
+#ifdef DTRK_BRICK
+        ev.axis != hw::InputAxis::Encoder
+            ? (ev.axis == hw::InputAxis::Vertical || ev.physicalShift)
+            : ev.shift;
+#else
+        ev.shift;
+#endif
+    const int move =
+#ifdef DTRK_BRICK
+        ev.axis == hw::InputAxis::Vertical && !holdMarker_ ? -ev.delta : ev.delta;
+#else
+        ev.delta;
+#endif
+    const int dir = move < 0 ? -1 : 1;
     uint32_t f = markerFrame(sel_);
-    if (ev.shift) {
+    if (jumpOnset) {
       ensureOnsets();
-      for (int k = 0; k < (ev.delta < 0 ? -ev.delta : ev.delta); ++k) {
+      for (int k = 0; k < (move < 0 ? -move : move); ++k) {
         const int i = mt::stepOnset(onsets_, nOnsets_, f, dir);
         if (i < 0) break;
         f = onsets_[i].pos;
@@ -480,7 +494,7 @@ int SampleEditor::onInput(const hw::InputEvent& ev) {
       setMarkerFrame(sel_, f);
     } else {
       const uint32_t px = viewLen() / kScreenW;
-      const int64_t t = static_cast<int64_t>(f) + static_cast<int64_t>(ev.delta) * (px > 1 ? px : 1);
+      const int64_t t = static_cast<int64_t>(f) + static_cast<int64_t>(move) * (px > 1 ? px : 1);
       setMarkerFrame(sel_, static_cast<uint32_t>(t < 0 ? 0 : (t > frames_ ? frames_ : t)), dir);
     }
     showFrame(markerFrame(sel_));

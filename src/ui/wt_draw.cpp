@@ -186,11 +186,24 @@ void WtDraw::onInput(const hw::InputEvent& ev) {
   switch (ev.type) {
     case InputType::EncLong: cancel(); break;
     case InputType::EncTurn:
+#ifdef DTRK_BRICK
+      if (ev.axis != hw::InputAxis::Encoder) {
+        if (ev.axis == hw::InputAxis::Horizontal) {
+          if (editing_) cur_=(cur_+ev.delta*2+256)%256;
+          else select(doc_.selected()+ev.delta);
+        } else if (editing_) {
+          brush(-ev.delta);
+        } else {
+          action_=(action_+ev.delta%Actions+Actions)%Actions;
+        }
+        break;
+      }
+#endif
       if (ev.shift) action_=(action_+ev.delta%Actions+Actions)%Actions;
       else if (editing_) { cur_=(cur_+ev.delta*2+256)%256; }
       else select(doc_.selected()+ev.delta);
       break;
-    case InputType::EditTurn: brush(ev.delta); break;
+    case InputType::EditTurn: brush(hw::editDirection(ev)); break;
     case InputType::EncClick:
       if (ev.shift) editing_=!editing_;
       else {

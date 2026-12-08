@@ -37,14 +37,27 @@ void GridScreen::automationInput(const hw::InputEvent &ev) {
   const uint8_t value = old < 0 ? mt::fxDefault(fx) : static_cast<uint8_t>(old);
   switch (ev.type) {
   case InputType::EncTurn:
-    if (ev.shift && !edit_) {
+    if (edit_)
+      automationEdit(mt::fxStep(fx, value, hw::editDirection(ev) * (coarseFxEdit(ev, fx) ? 10 : 1)));
+#ifdef DTRK_BRICK
+    else if (ev.axis != hw::InputAxis::Encoder) {
+      if (ev.axis == hw::InputAxis::Horizontal) {
+        moveStep(ev.delta);
+        editPushed_ = false;
+      } else {
+        autoParam_ = ((autoParam_ + ev.delta) % mt::kAutomationParams +
+                      mt::kAutomationParams) %
+                     mt::kAutomationParams;
+        autoAnchor_ = -1;
+      }
+    }
+#endif
+    else if (ev.shift) {
       autoParam_ = ((autoParam_ + ev.delta) % mt::kAutomationParams +
                     mt::kAutomationParams) %
                    mt::kAutomationParams;
       autoAnchor_ = -1;
-    } else if (edit_)
-      automationEdit(mt::fxStep(fx, value, hw::editDirection(ev) * (coarseFxEdit(ev, fx) ? 10 : 1)));
-    else {
+    } else {
       moveStep(ev.delta);
       editPushed_ = false;
     }

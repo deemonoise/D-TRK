@@ -615,6 +615,12 @@ void GridScreen::onInput(const hw::InputEvent& ev) {
         const int field = ((curField_ + ev.delta) % kFields + kFields) % kFields;
         if (field != curField_) focusFieldSelect(field);
       } else if (edit_) editTurn(ev);
+#ifdef DTRK_BRICK
+      else if (roll() && ev.axis != hw::InputAxis::Encoder) {
+        if (ev.axis == hw::InputAxis::Horizontal) moveStep(ev.delta);
+        else rollMove((drum() ? ev.delta : -ev.delta) * (ev.physicalShift && !drum() ? 12 : 1));
+      }
+#endif
       else if (!ev.shift) moveStep(ev.delta);
       else if (roll()) rollMove(ev.delta);
       else if (detail()) moveField(ev.delta);

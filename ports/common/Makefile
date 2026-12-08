@@ -23,9 +23,10 @@ endif
 
 # Ignore editor-created copies such as "theme 2.cpp".
 UI_NAMES := $(shell cd $(SRC)/ui && find . -maxdepth 1 -name '*.cpp' ! -name '* *' | sed 's|^./||' | sort)
+COMMON_NAMES := $(shell cd $(COMMON) && find . -maxdepth 1 -name '*.cpp' ! -name '* *' | sed 's|^./||' | sort)
 STORAGE_NAMES := $(filter-out remote_fs.cpp space_query.cpp crashlog.cpp,$(notdir $(wildcard $(SRC)/storage/*.cpp)))
 FW_SOURCES := $(addprefix ui/,$(filter-out wifi_dialog.cpp,$(UI_NAMES))) $(addprefix storage/,$(STORAGE_NAMES)) hw/sdcard.cpp
-PORT_OBJECTS := $(patsubst $(COMMON)/%.cpp,$(BUILD)/common/%.o,$(wildcard $(COMMON)/*.cpp)) \
+PORT_OBJECTS := $(patsubst %.cpp,$(BUILD)/common/%.o,$(COMMON_NAMES)) \
                 $(patsubst $(BRICK)/%.cpp,$(BUILD)/brick/%.o,$(wildcard $(BRICK)/*.cpp))
 FW_OBJECTS := $(patsubst %.cpp,$(BUILD)/fw/%.o,$(FW_SOURCES))
 CORE_OBJECTS := $(patsubst $(CORE)/%.cpp,$(BUILD)/core/%.o,$(wildcard $(CORE)/*.cpp))

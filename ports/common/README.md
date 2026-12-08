@@ -26,7 +26,7 @@
 
 **Names.** In the Name row in TRACK and INST, **←/→** move the caret and **↑/↓** select the adjacent character. On the on-screen keyboard, press **↑** from the top row to move to the text field. Press **A** to return to the key grid. Typing inserts a character at the caret. **DEL** deletes the character to its left.
 
-**BANK and the on-screen QWERTY keyboard.** Use the D-pad to move between cells horizontally or vertically. In **INST**, press **X** to preview or **Select + X** to open the preset menu. For note and movement recording settings, open **GRID → X → Recording setup**.
+**BANK, Piano roll, Automation and the on-screen QWERTY keyboard.** Use the D-pad to move between cells horizontally or vertically. In **Piano roll**, **←/→** move by step, **↑/↓** move by semitone (or KIT lane), and **Select + ↑/↓** jump an octave on melodic tracks. In **Automation**, **←/→** move by step and **↑/↓** switch the parameter (**A + ↑/↓** adjust the value). In the **Wavetable Draw** editor, **←/→** move across the waveform or morph strip and **↑/↓** edit the point height in draw mode. In the **Sample Editor**, **A + ←/→** slide the marker smoothly and **A + ↑/↓** (or **Select + A + ←/→**) jump between transients. In **INST**, press **X** to preview or **Select + X** to open the preset menu. In the preset browser, press **←/→** (or **↑** from the top row) to focus the header buttons (**SAVE** / **+DIR** / **CANCEL** or **APPLY** / **DELETE** / **CANCEL**), **A** or **Y** to activate, and **↓** or **B** to return to the list. For note and movement recording settings, open **GRID → X → Recording setup**.
 
 ## Remapping buttons (`controls.cfg`)
 

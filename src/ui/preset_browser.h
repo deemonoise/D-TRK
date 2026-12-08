@@ -111,6 +111,9 @@ class PresetBrowser {
   uint32_t seqBefore_ = 0, seqAfter_ = 0;
   bool changed_ = false;
   char pending_[17] = {0};  // name a confirmation menu acts on
+#ifdef DTRK_BRICK
+  int headerBtn_ = -1;      // -1: list focused; 0..2: header button focused
+#endif
 };
 
 }  // namespace ui
