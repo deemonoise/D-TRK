@@ -1229,7 +1229,11 @@ void InstScreen::onInput(const hw::InputEvent& ev) {
       else list_.edit(hw::editDirection(ev));
       return;
     }
-    if (ev.shift && !(onEditor() ? editor_.editing() : list_.editing())) {
+    if (ev.shift && !(onEditor() ? editor_.editing() : list_.editing())
+#ifdef DTRK_BRICK
+        && !(onEditor() && editor_.onMarkerRow() && ev.axis == hw::InputAxis::Horizontal && !ev.physicalShift)
+#endif
+    ) {
       changeInstr(ev.delta);
       return;
     }

@@ -33,6 +33,7 @@ class SampleEditor {
   void bind(int instr);         // instrument index; resets zoom when the sample data changes
   void enter(bool bar);         // page shown: the cursor on the page bar, else the first row
   bool barSelected() const { return list_.barSelected(); }
+  bool onMarkerRow() const { return list_.sel() == kMarkerRow; }
   int onInput(const hw::InputEvent& ev);  // -1 / +1: turned past the first / last row
   void onTouch(const TouchEvent& ev);
   void draw(LGFX_Sprite& s, int y);

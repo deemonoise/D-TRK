@@ -29,13 +29,15 @@ void permille(uint16_t v, char* o, int n) {
 }  // namespace
 
 SampleEditor::SampleEditor(App& app, int y) : app_(app), list_(y + kWaveH + kToolH), y_(y) {
+  // Marker motion is handled in onInput() (needs axis / Shift / zoom / onsets); keep edit non-empty
+  // so ParamList enters edit mode instead of rejecting the row as READ ONLY.
   rows_[kMarkerRow] = {"Marker", [this](char* o, int n) {
                          char p[32];
                          mt::markerPosition(markerFrac(sel_), frames_, rate_, p, sizeof(p));
                          if (sel_ >= kSlice0) snprintf(o, n, "#%d %s", sel_ - kSlice0 + 1, p);
                          else snprintf(o, n, "%c %s", "SEL"[sel_], p);
                        },
-                       {}};
+                       [](int) {}};
   // View state, not instrument data: no dirty flag (see setOnEdit below).
   rows_[kZoomRow] = {"Zoom", [this](char* o, int n) { zoomText(o, n); },
                      [this](int d) {
@@ -448,24 +450,27 @@ void SampleEditor::playSlice(int k) {
 int SampleEditor::onInput(const hw::InputEvent& ev) {
   using hw::InputType;
   sync();
-  // A + turn on the marker row: the row has no edit(), so enter the edit as a click does (the
-  // instrument snapshot for EditCancel), then move the marker as a turn while editing does.
-  if (list_.sel() == kMarkerRow && ev.type == InputType::EditTurn) {
-    if (!list_.editing()) {
-      list_.onInput({InputType::EncClick, 0, false});
-      holdMarker_ = true;
-    }
-    hw::InputEvent t = ev;
-    t.type = InputType::EncTurn;
-    return onInput(t);
+#ifdef DTRK_BRICK
+  if (list_.sel() == kMarkerRow && !list_.editing() && ev.type == InputType::EncTurn &&
+      ev.axis == hw::InputAxis::Horizontal && !ev.physicalShift) {
+    if (ev.delta) stepMarker(ev.delta);
+    return 0;
   }
+#endif
   if (ev.type == InputType::EditEnd && holdMarker_) {
     holdMarker_ = false;
     list_.setEdit(false);
     return 0;
   }
   if (ev.type == InputType::EditCancel || ev.type == InputType::EncClick) holdMarker_ = false;
-  if (list_.sel() == kMarkerRow && list_.editing() && ev.type == InputType::EncTurn) {
+  // A + turn (EditTurn) or turn while editing on the marker row: enter edit on EditTurn (taking the
+  // instrument snapshot for EditCancel), then move the selected marker along the wave / onsets.
+  if (list_.sel() == kMarkerRow &&
+      (ev.type == InputType::EditTurn || (list_.editing() && ev.type == InputType::EncTurn))) {
+    if (ev.type == InputType::EditTurn && !list_.editing()) {
+      list_.onInput({InputType::EncClick, 0, false});
+      holdMarker_ = true;
+    }
     if (!frames_ || !ev.delta) return 0;
     const bool jumpOnset =
 #ifdef DTRK_BRICK
@@ -475,12 +480,7 @@ int SampleEditor::onInput(const hw::InputEvent& ev) {
 #else
         ev.shift;
 #endif
-    const int move =
-#ifdef DTRK_BRICK
-        ev.axis == hw::InputAxis::Vertical && !holdMarker_ ? -ev.delta : ev.delta;
-#else
-        ev.delta;
-#endif
+    const int move = hw::editDirection(ev);
     const int dir = move < 0 ? -1 : 1;
     uint32_t f = markerFrame(sel_);
     if (jumpOnset) {

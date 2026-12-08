@@ -1,13 +1,22 @@
+#include "audio/audio.h"
+#include "brick_runtime.h"
 #include "engine/engine.h"
 #include "fx_info.h"
 #include "hw/sdcard.h"
+#include "link/bank_client.h"
+#include "sample_set.h"
 #include "storage/presets.h"
+#include "storage/remote_fs.h"
 #include "ui/app.h"
 #include "ui/bank_screen.h"
 #include "ui/grid_screen.h"
+#include "ui/inst_screen.h"
 #include "ui/keyboard.h"
+#include "ui/param_list.h"
 #include "ui/preset_browser.h"
+#include "ui/sample_editor.h"
 #include "ui/wt_draw.h"
+#include "wav.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -16,6 +25,7 @@
 #include <stdexcept>
 #include <string>
 #include <unistd.h>
+#include <vector>
 
 namespace {
 using Axis = hw::InputAxis;
@@ -247,13 +257,7 @@ void wtDrawNav() {
   wt.close();
 }
 
-void presetBrowser() {
-  std::string dir = "/tmp/dtrk-preset-nav-" + std::to_string(getpid());
-  std::filesystem::remove_all(dir);
-  std::filesystem::create_directories(dir);
-  setenv("DTRK_DATA", dir.c_str(), 1);
-  SDL_setenv("DTRK_DATA", dir.c_str(), 1);
-  setenv("DTRK_MIDI_OUT", "/dev/null", 1);
+void presetBrowser(const std::string& dir) {
   require(hw::sdBegin(), "sdBegin for presetBrowser");
 
   auto project = std::make_unique<mt::Project>();
@@ -324,11 +328,115 @@ void presetBrowser() {
   app->onInput(click);
   require(!storage::presetExists("/presets/SYNTH", "MYLEAD"), "DELETE removed MYLEAD.mti");
   browser.close(false);
-  std::filesystem::remove_all(dir);
+  (void)dir;
+}
+
+void sampleEditorNav() {
+  require(hw::sdBegin(), "sdBegin for sampleEditorNav");
+
+  auto project = std::make_unique<mt::Project>();
+  project->reset();
+  LGFX lcd;
+  require(lcd.begin(false, true), "headless lcd for sampleEditorNav");
+  storage::remoteFs();
+  audio::begin(project.get());
+  engine::begin(project.get());
+
+  // Import a tiny valid WAV into the sample bank so SampleEditor has frames > 0.
+  std::vector<int16_t> pcm(4096, 12000);
+  const char* samplePath = "/samples/nav_test.wav";
+  auto& d = brick::disk();
+  auto* f = d.openWrite(samplePath);
+  require(f != nullptr, "openWrite sample for sampleEditorNav");
+  uint8_t head[mt::kWavHeaderBytes];
+  mt::wavHeader(head, 4096, 44100, 60, mt::sampleCrc(pcm.data(), 4096));
+  require(f->write(head, sizeof(head)) && f->write(pcm.data(), pcm.size() * 2) && d.closeWrite(),
+          "write sample wav");
+  mt::ImportOut imp;
+  require(audio::importToCache(samplePath, imp) == audio::BankResult::Ok && imp.frames == 4096,
+          "import sample into bank");
+  require(mt::projSampleSet(*project, "nav_test", imp.crc, imp.frames) == 0, "bind project sample");
+
+  mt::Instrument& inst = project->instruments[0];
+  inst.type = mt::InstrType::Sample;
+  snprintf(inst.sample, sizeof(inst.sample), "nav_test");
+  inst.start = 0;
+  inst.end = 0xFFFF;
+
+  auto app = std::make_unique<ui::App>();
+  app->begin(&lcd, project.get());
+
+  std::string lastHint;
+  ui::setParamHintObserver([&](const char* text) { lastHint = text ? text : ""; });
+
+  ui::SampleEditor ed(*app);
+  ed.bind(0);
+  ed.enter(false);
+  require(ed.onMarkerRow() && !ed.editing(), "SampleEditor starts on Marker row, not editing");
+
+  const hw::InputEvent dpadRight{Type::EncTurn, 1, true, Axis::Horizontal, false};
+  const hw::InputEvent dpadLeft{Type::EncTurn, -1, true, Axis::Horizontal, false};
+  const hw::InputEvent holdRight{Type::EditTurn, 1, true, Axis::Horizontal, false};
+  const hw::InputEvent holdLeft{Type::EditTurn, -1, true, Axis::Horizontal, false};
+  const hw::InputEvent editEnd{Type::EditEnd, 0, false};
+  const hw::InputEvent editCancel{Type::EditCancel, 0, false};
+
+  // Click on Marker enters edit mode without a READ ONLY hint, and Right/Left move Start marker.
+  ed.onInput(click);
+  require(ed.editing(), "EncClick on Marker enters edit mode");
+  require(lastHint.empty(), "EncClick on Marker does not show READ ONLY");
+  const uint16_t start0 = inst.start;
+  ed.onInput(dpadRight);
+  require(inst.start > start0, "Right while editing moves Start marker right");
+  const uint16_t start1 = inst.start;
+  ed.onInput(dpadLeft);
+  require(inst.start < start1, "Left while editing moves Start marker left");
+  ed.onInput(click);
+  require(!ed.editing(), "second EncClick exits Marker edit mode");
+
+  // While not editing, Right/Left on Marker select next/prev marker (S -> E -> S).
+  ed.onInput(dpadRight);  // S -> E
+  require(!ed.editing(), "Right on Marker (not editing) switches marker without editing");
+  const uint16_t end0 = inst.end;
+  ed.onInput(holdLeft);   // A + Left moves E marker left without READ ONLY
+  require(ed.editing(), "A + Left enters hold-edit on Marker");
+  require(lastHint.empty(), "A + Left on Marker does not show READ ONLY");
+  require(inst.end < end0, "A + Left moves End marker left");
+  ed.onInput(editEnd);
+  require(!ed.editing(), "EditEnd exits hold-edit keeping new End position");
+  const uint16_t end1 = inst.end;
+  require(end1 < end0, "End marker kept after EditEnd");
+
+  // EditCancel restores marker position.
+  ed.onInput(holdLeft);
+  require(inst.end < end1, "second A + Left moves End marker further left");
+  ed.onInput(editCancel);
+  require(!ed.editing() && inst.end == end1, "EditCancel restores End marker");
+
+  // Verify InstScreen routes Left/Right on Marker to stepMarker while Select + Right still
+  // switches instrument. Pages: MAIN (0) -> ENV (1) -> SMPL (2).
+  app->setTab(ui::Tab::Inst);
+  app->cycleBrickPage(2);  // MAIN -> SMPL (SampleEditor)
+  const hw::InputEvent selectRight{Type::EncTurn, 1, true, Axis::Horizontal, true};
+  app->onInput(dpadRight);   // should step marker S -> E on I01, NOT switch to I02
+  app->onInput(holdLeft);    // moves E of I01
+  app->onInput(editEnd);
+  require(inst.end < end1, "InstScreen forwards Left/Right on Marker to stepMarker");
+  const uint16_t endI01 = inst.end;
+  app->onInput(selectRight);  // Select + Right switches to I02
+  app->onInput(holdLeft);     // acts on I02, leaving I01 untouched
+  app->onInput(editEnd);
+  require(project->instruments[0].end == endI01, "Select + Right switches instrument");
 }
 }  // namespace
 
 int main() {
+  std::string dir = "/tmp/dtrk-nav-" + std::to_string(getpid());
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  setenv("DTRK_DATA", dir.c_str(), 1);
+  SDL_setenv("DTRK_DATA", dir.c_str(), 1);
+  setenv("DTRK_MIDI_OUT", "/dev/null", 1);
   try {
     textField();
     qwerty();
@@ -336,10 +444,13 @@ int main() {
     bank();
     pianoRoll();
     wtDrawNav();
-    presetBrowser();
-    std::puts("Spatial keyboard, caret editing, BANK tiles, Piano Roll/Automation/WtDraw D-pad and PresetBrowser header buttons OK");
+    presetBrowser(dir);
+    sampleEditorNav();
+    std::filesystem::remove_all(dir);
+    std::puts("Spatial keyboard, caret editing, BANK tiles, Piano Roll/Automation/WtDraw/SampleEditor D-pad and PresetBrowser header buttons OK");
     return 0;
   } catch (const std::exception& error) {
+    std::filesystem::remove_all(dir);
     std::fprintf(stderr, "%s\n", error.what());
     return 1;
   }
