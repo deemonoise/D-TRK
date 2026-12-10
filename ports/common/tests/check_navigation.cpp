@@ -7,6 +7,7 @@
 #include "sample_set.h"
 #include "storage/presets.h"
 #include "storage/remote_fs.h"
+#include "synth_syn_calibration.h"
 #include "ui/app.h"
 #include "ui/bank_screen.h"
 #include "ui/grid_screen.h"
@@ -16,6 +17,7 @@
 #include "ui/preset_browser.h"
 #include "ui/sample_editor.h"
 #include "ui/wt_draw.h"
+#include "ui_controls.h"
 #include "wav.h"
 
 #include <cstdio>
@@ -428,6 +430,70 @@ void sampleEditorNav() {
   app->onInput(editEnd);
   require(project->instruments[0].end == endI01, "Select + Right switches instrument");
 }
+
+void envAttackStep() {
+  // Unit check: every +/-1 step skips flat millisecond plateaus symmetrically on both maps.
+  uint8_t v = 0;
+  for (int i = 0; i < 12; ++i) {
+    const uint16_t prev = mt::synAttackMs(v);
+    v = mt::stepTimeParam(v, 1, mt::synAttackMs);
+    require(mt::synAttackMs(v) > prev, "synAttackMs +1 always increases ms");
+  }
+  while (v > 0) {
+    const uint16_t prev = mt::synAttackMs(v);
+    v = mt::stepTimeParam(v, -1, mt::synAttackMs);
+    require(mt::synAttackMs(v) < prev, "synAttackMs -1 always decreases ms");
+  }
+  // Upper edge of the 13-value 1 ms plateau (raw 17) returns to 0 ms (raw 0) in a single step.
+  require(mt::synAttackMs(17) == 1 && mt::stepTimeParam(17, -1, mt::synAttackMs) == 0,
+          "synAttackMs 1 ms -> 0 ms in one press");
+  // Coarse +10 from raw 5 (1 ms) must not stall at raw 15 (still 1 ms).
+  require(mt::synAttackMs(mt::stepTimeParam(5, 10, mt::synAttackMs)) > 1,
+          "synAttackMs +10 advances past 1 ms plateau");
+
+  // Same for envTimeMs (0..10 ms plateaus).
+  v = 0;
+  for (int expected = 1; expected <= 10; ++expected) {
+    v = mt::stepTimeParam(v, 1, mt::envTimeMs);
+    require(mt::envTimeMs(v) == expected, "envTimeMs +1 steps 1..10 ms one ms per press");
+  }
+  for (int expected = 9; expected >= 0; --expected) {
+    v = mt::stepTimeParam(v, -1, mt::envTimeMs);
+    require(mt::envTimeMs(v) == expected, "envTimeMs -1 steps 9..0 ms one ms per press");
+  }
+  require(v == 0, "envTimeMs settles at raw 0");
+
+  // End-to-end through InstScreen -> ENV -> Attack on SYNTH and CHIP.
+  auto project = std::make_unique<mt::Project>();
+  project->reset();
+  project->instruments[0].type = mt::InstrType::Synth;
+  project->instruments[0].attack = 0;
+  LGFX lcd;
+  require(lcd.begin(false, true), "headless lcd for envAttackStep");
+  engine::begin(project.get());
+  auto app = std::make_unique<ui::App>();
+  app->begin(&lcd, project.get());
+  app->setTab(ui::Tab::Inst);
+  app->cycleBrickPage(1);  // MAIN -> ENV (row 0 = Attack)
+
+  const hw::InputEvent holdRight{Type::EditTurn, 1, true, Axis::Horizontal, false};
+  const hw::InputEvent holdLeft{Type::EditTurn, -1, true, Axis::Horizontal, false};
+  const hw::InputEvent editEnd{Type::EditEnd, 0, false};
+
+  app->onInput(holdRight);
+  app->onInput(editEnd);
+  require(mt::synAttackMs(project->instruments[0].attack) == 1, "INST ENV Attack A+Right 0 ms -> 1 ms");
+  app->onInput(holdRight);
+  app->onInput(editEnd);
+  require(mt::synAttackMs(project->instruments[0].attack) == 2, "INST ENV Attack A+Right 1 ms -> 2 ms");
+  app->onInput(holdLeft);
+  app->onInput(editEnd);
+  require(mt::synAttackMs(project->instruments[0].attack) == 1, "INST ENV Attack A+Left 2 ms -> 1 ms");
+  app->onInput(holdLeft);
+  app->onInput(editEnd);
+  require(project->instruments[0].attack == 0 && mt::synAttackMs(project->instruments[0].attack) == 0,
+          "INST ENV Attack A+Left 1 ms -> 0 ms in one press");
+}
 }  // namespace
 
 int main() {
@@ -446,8 +512,9 @@ int main() {
     wtDrawNav();
     presetBrowser(dir);
     sampleEditorNav();
+    envAttackStep();
     std::filesystem::remove_all(dir);
-    std::puts("Spatial keyboard, caret editing, BANK tiles, Piano Roll/Automation/WtDraw/SampleEditor D-pad and PresetBrowser header buttons OK");
+    std::puts("Spatial keyboard, caret editing, BANK tiles, Piano Roll/Automation/WtDraw/SampleEditor/ENV D-pad and PresetBrowser header buttons OK");
     return 0;
   } catch (const std::exception& error) {
     std::filesystem::remove_all(dir);

@@ -19,6 +19,7 @@
 #include "wt_builtin.h"
 #include "wt_mip.h"
 #include "synth_syn_calibration.h"
+#include "ui_controls.h"
 
 namespace ui {
 namespace {
@@ -32,10 +33,12 @@ void envMilliseconds(unsigned ms, char* o, int n) {
   else snprintf(o, n, "%u.%u s", ms / 1000, ms % 1000 / 100);
 }
 void envTime(uint8_t v, char* o, int n) { envMilliseconds(mt::envTimeMs(v), o, n); }
+uint16_t ampTimeMs(const mt::Instrument& m, uint8_t v, bool attack) {
+  return m.type == mt::InstrType::Synth
+             ? (attack ? mt::synAttackMs(v) : mt::synDecaySpanMs(v)) : mt::envTimeMs(v);
+}
 void ampTime(const mt::Instrument& m, uint8_t v, bool attack, char* o, int n) {
-  const unsigned ms = m.type == mt::InstrType::Synth
-                          ? (attack ? mt::synAttackMs(v) : mt::synDecaySpanMs(v)) : mt::envTimeMs(v);
-  envMilliseconds(ms, o, n);
+  envMilliseconds(ampTimeMs(m, v, attack), o, n);
 }
 
 }  // namespace
@@ -64,13 +67,19 @@ InstScreen::InstScreen(App& app) : app_(app) {
     p[kFine] = {"Fine", [this](char* o, int n) { snprintf(o, n, "%+d ct", inst().fine); },
                 [this](int d) { inst().fine = static_cast<int8_t>(clampi(inst().fine + d, -50, 50)); }};
     p[kAttack] = {"Attack", [this](char* o, int n) { ampTime(inst(), inst().attack, true, o, n); },
-                  [this](int d) { inst().attack = static_cast<uint8_t>(clampi(inst().attack + d, 0, 127)); }};
+                  [this](int d) {
+                    inst().attack = mt::stepTimeParam(inst().attack, d, [this](uint8_t v) { return ampTimeMs(inst(), v, true); });
+                  }};
     p[kDecay] = {"Decay", [this](char* o, int n) { ampTime(inst(), inst().decay, false, o, n); },
-                 [this](int d) { inst().decay = static_cast<uint8_t>(clampi(inst().decay + d, 0, 127)); }};
+                 [this](int d) {
+                   inst().decay = mt::stepTimeParam(inst().decay, d, [this](uint8_t v) { return ampTimeMs(inst(), v, false); });
+                 }};
     p[kSustain] = {"Sustain", [this](char* o, int n) { snprintf(o, n, "%d%%", (inst().sustain * 100 + 63) / 127); },
                    [this](int d) { inst().sustain = static_cast<uint8_t>(clampi(inst().sustain + d, 0, 127)); }};
     p[kRelease] = {"Release", [this](char* o, int n) { ampTime(inst(), inst().release, false, o, n); },
-                   [this](int d) { inst().release = static_cast<uint8_t>(clampi(inst().release + d, 0, 127)); }};
+                   [this](int d) {
+                     inst().release = mt::stepTimeParam(inst().release, d, [this](uint8_t v) { return ampTimeMs(inst(), v, false); });
+                   }};
     p[kMode] = {"Mode", [this](char* o, int n) { snprintf(o, n, "%s", inst().mono ? "MONO" : "POLY"); },
                 [this](int d) { inst().mono = d > 0; }};
     p[kGlide] = {"Glide",
@@ -500,7 +509,7 @@ void InstScreen::initKit() {
                        if (lane().decay) envTime(lane().decay, o, n);
                        else snprintf(o, n, "FULL");
                      },
-                     [lane](int d) { lane().decay = static_cast<uint8_t>(clampi(lane().decay + d, 0, 127)); }};
+                     [lane](int d) { lane().decay = mt::stepTimeParam(lane().decay, d, mt::envTimeMs); }};
     // Note: sent on MIDI tracks and the pitch a sampler lane plays its sample at; skips other lanes' notes.
     r[kLaneNote] = {"  Note",
                     [lane](char* o, int n) {
@@ -577,13 +586,21 @@ void InstScreen::initTail(Param* t) {
   t[kFEnv] = {"Flt env", [this](char* o, int n) { snprintf(o, n, "%+d", inst().fenv); },
               [this](int d) { inst().fenv = static_cast<int8_t>(clampi(inst().fenv + d, -64, 63)); }, off};
   t[kFAtk] = {"Flt attack", [this](char* o, int n) { envMilliseconds(inst().type == mt::InstrType::Synth ? mt::synModAttackMs(inst().fAtk) : mt::envTimeMs(inst().fAtk), o, n); },
-              [this](int d) { inst().fAtk = static_cast<uint8_t>(clampi(inst().fAtk + d, 0, 127)); }, noEnv};
+              [this](int d) {
+                inst().fAtk = mt::stepTimeParam(inst().fAtk, d, [this](uint8_t v) {
+                  return inst().type == mt::InstrType::Synth ? mt::synModAttackMs(v) : mt::envTimeMs(v);
+                });
+              }, noEnv};
   t[kFDec] = {"Flt decay",
               [this](char* o, int n) {
                 if (inst().fDec) envMilliseconds(inst().type == mt::InstrType::Synth ? mt::synDecaySpanMs(inst().fDec) : mt::envTimeMs(inst().fDec), o, n);
                 else snprintf(o, n, "HOLD");
               },
-              [this](int d) { inst().fDec = static_cast<uint8_t>(clampi(inst().fDec + d, 0, 127)); }, noEnv};
+              [this](int d) {
+                inst().fDec = mt::stepTimeParam(inst().fDec, d, [this](uint8_t v) {
+                  return inst().type == mt::InstrType::Synth ? mt::synDecaySpanMs(v) : mt::envTimeMs(v);
+                });
+              }, noEnv};
   t[kKeytrack] = {"Key track",
                   [this](char* o, int n) { snprintf(o, n, "%d%%", (inst().keytrack * 100 + 63) / 127); },
                   [this](int d) { inst().keytrack = static_cast<uint8_t>(clampi(inst().keytrack + d, 0, 127)); },

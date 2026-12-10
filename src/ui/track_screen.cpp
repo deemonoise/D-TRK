@@ -11,6 +11,7 @@
 #include "note_name.h"
 #include "esp_random.h"
 #include "scene.h"
+#include "ui_controls.h"
 
 namespace ui {
 namespace {
@@ -177,10 +178,10 @@ TrackScreen::TrackScreen(App& app) : app_(app) {
     else snprintf(o, n, "%d ms", m);
   };
   params_[kFolAtk] = {"Attack", [this, envMs](char* o, int n) { envMs(cfg().folAtk, o, n); },
-                      [this](int d) { cfg().folAtk = static_cast<uint8_t>(clampi(cfg().folAtk + d, 0, 127)); },
+                      [this](int d) { cfg().folAtk = mt::stepTimeParam(cfg().folAtk, d, mt::envTimeMs); },
                       folDim};
   params_[kFolRel] = {"Release", [this, envMs](char* o, int n) { envMs(cfg().folRel, o, n); },
-                      [this](int d) { cfg().folRel = static_cast<uint8_t>(clampi(cfg().folRel + d, 0, 127)); },
+                      [this](int d) { cfg().folRel = mt::stepTimeParam(cfg().folRel, d, mt::envTimeMs); },
                       folDim};
   params_[kChannel] = {"Channel", [this](char* o, int n) { snprintf(o, n, "%u", cfg().channel + 1); },
                        [this](int d) { cfg().channel = static_cast<uint8_t>(clampi(cfg().channel + d, 0, 15)); },
