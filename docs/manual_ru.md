@@ -2139,7 +2139,7 @@ LFO, выбранный как Source или Depth via, работает и пр
 
 **Мастер-EQ** (PROJ → MSTR): две полки на весь встроенный звук — низ 120 Гц и верх 5 кГц, по ±12 дБ; противоположные значения дают «наклон» (темнее / ярче). Стоит после компрессора (компрессор не реагирует на подъём) и перед эффектами PERF. 0 дБ / 0 дБ — EQ выключен.
 
-**Лады:** Chromatic, Major, Minor, Dorian, Phrygian, Lydian, Mixolydian, Locrian, Harmonic minor, Melodic minor, Pentatonic major, Pentatonic minor, Blues. По умолчанию C Chromatic, то есть без ограничений.
+**Лады:** Chromatic, Major, Minor, Dorian, Phrygian, Lydian, Mixolydian, Locrian, Harmonic minor, Melodic minor, Pentatonic major, Pentatonic minor, Blues и семь ладов ограниченной транспозиции Мессиана (`Messiaen 1`–`Messiaen 7`). По умолчанию C Chromatic, то есть без ограничений.
 
 **Как работает лад.** Ноты не фильтруются, лад задаёт ступени. По ступеням ходят: ввод ноты энкодером, Transpose в режиме SCALE, NRN, CHD и Fill (RAMP и RANDOM для нот). Нота вне лада при первом движении сначала прижимается к ближайшей нижней ноте лада. Октавные сдвиги лад не учитывают. Смена лада не переписывает уже введённые ноты.
 

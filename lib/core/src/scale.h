@@ -5,7 +5,8 @@ namespace mt {
 
 enum class ScaleType : uint8_t {
   Chromatic, Major, Minor, Dorian, Phrygian, Lydian, Mixolydian, Locrian,
-  HarmonicMinor, MelodicMinor, PentatonicMajor, PentatonicMinor, Blues, Count
+  HarmonicMinor, MelodicMinor, PentatonicMajor, PentatonicMinor, Blues,
+  Messiaen1, Messiaen2, Messiaen3, Messiaen4, Messiaen5, Messiaen6, Messiaen7, Count
 };
 
 // CHD types. Lowercase names are built from scale degrees, uppercase ones are fixed semitones.

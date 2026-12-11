@@ -494,6 +494,30 @@ void envAttackStep() {
   require(project->instruments[0].attack == 0 && mt::synAttackMs(project->instruments[0].attack) == 0,
           "INST ENV Attack A+Left 1 ms -> 0 ms in one press");
 }
+
+void messiaenScales() {
+  static constexpr struct {
+    mt::ScaleType type;
+    uint16_t mask;
+    int degrees;
+    const char* name;
+  } kModes[] = {
+      {mt::ScaleType::Messiaen1, 0x0555, 6, "Messiaen 1"},
+      {mt::ScaleType::Messiaen2, 0x06DB, 8, "Messiaen 2"},
+      {mt::ScaleType::Messiaen3, 0x0DDD, 9, "Messiaen 3"},
+      {mt::ScaleType::Messiaen4, 0x09E7, 8, "Messiaen 4"},
+      {mt::ScaleType::Messiaen5, 0x08E3, 6, "Messiaen 5"},
+      {mt::ScaleType::Messiaen6, 0x0D75, 8, "Messiaen 6"},
+      {mt::ScaleType::Messiaen7, 0x0BEF, 10, "Messiaen 7"},
+  };
+  for (const auto& m : kModes) {
+    require(mt::scaleMask(m.type) == m.mask, "Messiaen scale mask matches definition");
+    require(mt::scaleDegrees(m.type) == m.degrees, "Messiaen degree count matches definition");
+    require(std::string(mt::scaleName(m.type)) == m.name, "Messiaen scale name matches");
+    require(mt::moveDegrees(60, m.degrees, 0, m.type) == 72, "Messiaen octave step up");
+    require(mt::moveDegrees(72, -m.degrees, 0, m.type) == 60, "Messiaen octave step down");
+  }
+}
 }  // namespace
 
 int main() {
@@ -513,6 +537,7 @@ int main() {
     presetBrowser(dir);
     sampleEditorNav();
     envAttackStep();
+    messiaenScales();
     std::filesystem::remove_all(dir);
     std::puts("Spatial keyboard, caret editing, BANK tiles, Piano Roll/Automation/WtDraw/SampleEditor/ENV D-pad and PresetBrowser header buttons OK");
     return 0;

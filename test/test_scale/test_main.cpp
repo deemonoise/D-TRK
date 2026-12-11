@@ -190,6 +190,38 @@ void test_chord_type_by_name() {
   TEST_ASSERT_EQUAL(-1, chordTypeByName("MA7x", 4));
 }
 
+void test_messiaen_modes() {
+  struct ModeSpec {
+    ScaleType type;
+    uint16_t mask;
+    int degrees;
+    const char* name;
+  };
+  static const ModeSpec kModes[] = {
+      {ScaleType::Messiaen1, 0x0555, 6, "Messiaen 1"},
+      {ScaleType::Messiaen2, 0x06DB, 8, "Messiaen 2"},
+      {ScaleType::Messiaen3, 0x0DDD, 9, "Messiaen 3"},
+      {ScaleType::Messiaen4, 0x09E7, 8, "Messiaen 4"},
+      {ScaleType::Messiaen5, 0x08E3, 6, "Messiaen 5"},
+      {ScaleType::Messiaen6, 0x0D75, 8, "Messiaen 6"},
+      {ScaleType::Messiaen7, 0x0BEF, 10, "Messiaen 7"},
+  };
+  for (const auto& m : kModes) {
+    TEST_ASSERT_EQUAL_HEX16(m.mask, scaleMask(m.type));
+    TEST_ASSERT_EQUAL(m.degrees, scaleDegrees(m.type));
+    TEST_ASSERT_EQUAL_STRING(m.name, scaleName(m.type));
+    TEST_ASSERT_EQUAL(72, moveDegrees(60, m.degrees, 0, m.type));
+    TEST_ASSERT_EQUAL(60, moveDegrees(72, -m.degrees, 0, m.type));
+  }
+  // Mode 1 (whole tone): C D E F# G# A# -> button 6 wraps to C5
+  TEST_ASSERT_EQUAL(70, degreeNote(5, 0, ScaleType::Messiaen1, 60));
+  TEST_ASSERT_EQUAL(72, degreeNote(6, 0, ScaleType::Messiaen1, 60));
+  // Mode 2 (octatonic): C C# D# E F# G A A# -> button 7 is A#4 (70)
+  TEST_ASSERT_EQUAL(70, degreeNote(7, 0, ScaleType::Messiaen2, 60));
+  TEST_ASSERT_TRUE(inScale(61, 0, ScaleType::Messiaen2));
+  TEST_ASSERT_FALSE(inScale(62, 0, ScaleType::Messiaen2));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_masks);
@@ -199,6 +231,7 @@ int main() {
   RUN_TEST(test_names);
   RUN_TEST(test_degree_note);
   RUN_TEST(test_scale_degrees);
+  RUN_TEST(test_messiaen_modes);
   RUN_TEST(test_new_diatonic_chords);
   RUN_TEST(test_fixed_chords);
   RUN_TEST(test_inversions);

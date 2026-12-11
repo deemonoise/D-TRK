@@ -2119,7 +2119,7 @@ The **MOD bus** is the third shared send effect for the internal sound, for modu
 
 **Master EQ** (PROJ → MSTR): two shelves on all internal sound — low at 120 Hz and high at 5 kHz, ±12 dB each; opposite values give a "tilt" (darker / brighter). It sits after the compressor (the compressor does not react to the boost) and before the PERF effects. 0 dB / 0 dB — the EQ is off.
 
-**Scales:** Chromatic, Major, Minor, Dorian, Phrygian, Lydian, Mixolydian, Locrian, Harmonic minor, Melodic minor, Pentatonic major, Pentatonic minor, Blues. The default is C Chromatic, i.e. no restriction.
+**Scales:** Chromatic, Major, Minor, Dorian, Phrygian, Lydian, Mixolydian, Locrian, Harmonic minor, Melodic minor, Pentatonic major, Pentatonic minor, Blues, and Messiaen modes 1–7 (`Messiaen 1`–`Messiaen 7`). The default is C Chromatic, i.e. no restriction.
 
 **How the scale works.** Notes are not filtered; the scale defines the scale degrees. These move by scale degree: note entry with the encoder, Transpose in SCALE mode, NRN, CHD and Fill (RAMP and RANDOM for notes). An out-of-scale note is first snapped to the nearest lower scale note on the first move. Octave shifts ignore the scale. Changing the scale does not rewrite notes already entered.
 

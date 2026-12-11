@@ -19,9 +19,21 @@ constexpr uint16_t kMasks[] = {
     0x0295,  // Pentatonic major 0 2 4 7 9
     0x04A9,  // Pentatonic minor 0 3 5 7 10
     0x04E9,  // Blues            0 3 5 6 7 10
+    0x0555,  // Messiaen 1       0 2 4 6 8 10
+    0x06DB,  // Messiaen 2       0 1 3 4 6 7 9 10
+    0x0DDD,  // Messiaen 3       0 2 3 4 6 7 8 10 11
+    0x09E7,  // Messiaen 4       0 1 2 5 6 7 8 11
+    0x08E3,  // Messiaen 5       0 1 5 6 7 11
+    0x0D75,  // Messiaen 6       0 2 4 5 6 8 10 11
+    0x0BEF,  // Messiaen 7       0 1 2 3 5 6 7 8 9 11
 };
-constexpr const char* kScaleNames[] = {"Chrom", "Major", "Minor", "Dorian", "Phryg", "Lydian", "Mixo",
-                                       "Locr", "HarmMin", "MelMin", "PentMaj", "PentMin", "Blues"};
+static_assert(sizeof(kMasks) / sizeof(kMasks[0]) == static_cast<size_t>(ScaleType::Count), "scale masks");
+constexpr const char* kScaleNames[] = {
+    "Chrom",      "Major",      "Minor",      "Dorian",     "Phryg",      "Lydian",     "Mixo",
+    "Locr",       "HarmMin",    "MelMin",     "PentMaj",    "PentMin",    "Blues",      "Messiaen 1",
+    "Messiaen 2", "Messiaen 3", "Messiaen 4", "Messiaen 5", "Messiaen 6", "Messiaen 7",
+};
+static_assert(sizeof(kScaleNames) / sizeof(kScaleNames[0]) == static_cast<size_t>(ScaleType::Count), "scale names");
 constexpr const char* kChordNames[] = {
     "tri", "7th", "su2", "su4", "6th", "ad9", "pwr", "oct", "9th", "7s4", "a11", "MAJ",
     "MIN", "DIM", "AUG", "SU2", "SU4", "MA7", "MI7", "DOM", "HDM", "DM7", "MMA", "MA6",
