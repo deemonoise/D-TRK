@@ -311,8 +311,14 @@ void WtDraw::draw(LGFX_Sprite& s,int y0) {
       }
     }
     const int x=doc_.selected()*480/64; s.drawRect(x,y0+kStripTop,8,24,kGreen);
+#ifdef DTRK_BRICK
+    if (editing_) snprintf(text,sizeof(text),"%s  L/R:POS U/D:VAL SEL+Y:DONE Y:MENU",doc_.anchor(doc_.selected())?"ANCHOR":"BETWEEN");
+    else snprintf(text,sizeof(text),"%s  L/R:FRAME Y:MENU SEL+Y:DRAW",doc_.anchor(doc_.selected())?"ANCHOR":"BETWEEN");
+  } else snprintf(text,sizeof(text),editing_?"ONE WAVE  L/R:POS U/D:VAL SEL+Y:DONE":"ONE WAVE / ALL FRAMES  Y:MENU SEL+Y:DRAW");
+#else
     snprintf(text,sizeof(text),"%s  TURN:FRAME CLICK:MENU A:DRAW",doc_.anchor(doc_.selected())?"ANCHOR":"BETWEEN");
   } else snprintf(text,sizeof(text),"ONE WAVE / ALL FRAMES   CLICK: ACTIONS");
+#endif
   s.setTextColor(kDim); s.drawString(text,8,y0+209);
   button(0,kFooterTop,160,44,playing_?"STOP":"PLAY",Play);
   button(160,kFooterTop,160,44,"SAVE",Save); button(320,kFooterTop,160,44,"CANCEL",Cancel);

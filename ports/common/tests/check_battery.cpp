@@ -104,6 +104,23 @@ void runArkOS(const fs::path& root) {
   fs::remove(root / "ac/online");
   check(read() == brick::BatteryState{100, ChargeStatus::Full, UsbPower::Unknown}, "ArkOS missing AC status");
 }
+
+void runLinuxPowerSupply(const fs::path& root) {
+  check(unsetenv("DTRK_DEVICE") == 0, "generic Linux battery profile");
+  fs::create_directories(root / "BAT1");
+  fs::create_directories(root / "ACAD");
+  std::ofstream(root / "BAT1/type") << "Battery\n";
+  std::ofstream(root / "BAT1/present") << "1\n";
+  std::ofstream(root / "BAT1/capacity") << "84\n";
+  std::ofstream(root / "BAT1/status") << "Discharging\n";
+  std::ofstream(root / "ACAD/type") << "Mains\n";
+  std::ofstream(root / "ACAD/online") << "0\n";
+  auto read = [&] { return brick::readBattery(root.string()); };
+  check(read() == brick::BatteryState{84, ChargeStatus::Discharging, UsbPower::Offline}, "Steam Deck BAT1 discharging");
+  std::ofstream(root / "ACAD/online") << "1\n";
+  std::ofstream(root / "BAT1/status") << "Charging\n";
+  check(read() == brick::BatteryState{84, ChargeStatus::Charging, UsbPower::Online}, "Steam Deck BAT1 charging");
+}
 }  // namespace
 
 int main() {
@@ -114,7 +131,8 @@ int main() {
     check(unsetenv("DTRK_DEVICE") == 0, "use the default battery profile");
     run(path);
     runArkOS(fs::path(path) / "arkos");
-    std::cout << "Brick and ArkOS battery: capacity, power and charge status OK\n";
+    runLinuxPowerSupply(fs::path(path) / "steamdeck");
+    std::cout << "Brick, ArkOS and Linux/SteamDeck battery: capacity, power and charge status OK\n";
   } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     result = 1;

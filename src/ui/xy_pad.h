@@ -23,6 +23,9 @@ class XyPad {
   bool animating(uint32_t now) const;  // a trail point is still fading: keep redrawing
   // Into the work area (top y0, h high, the full width); trail false: PerfVis paints the trail.
   void draw(LGFX_Sprite& s, int y0, int h, const PerfPad& perf, uint32_t now, bool trail) const;
+#ifdef DTRK_BRICK
+  void drawBrickHud(LGFX_Sprite& s, int y0, int x, int y, bool latched) const;
+#endif
   void trail(mt::PerfTrail& out, int y0, uint32_t now) const;  // screen px (pad y + y0)
 
  private:

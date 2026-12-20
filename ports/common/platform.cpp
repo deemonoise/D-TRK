@@ -1,5 +1,7 @@
 #include <FS.h>
 
+#include <cstdlib>
+#include <cstring>
 #include <fstream>
 
 #include "link/link.h"
@@ -30,11 +32,24 @@ Result update(const char*, uint8_t& reason, uint32_t& bytes, ProgressFn, void*) 
   bytes = 0;
   return Result::Rejected;
 }
-const char* rejectText(uint8_t) { return "USE KNULLI PORTS"; }
+const char* rejectText(uint8_t) { return "USE GITHUB / PORTMASTER"; }
 bool rebooted(uint32_t) { return false; }
 }  // namespace synthfw
 namespace storage {
-const char* firmwareRev() { return rg351v::selected() ? "D-TRK RG351V" : "D-TRK Brick"; }
+const char* firmwareRev() {
+  const char* dev = std::getenv("DTRK_DEVICE");
+  if (dev) {
+    if (std::strcmp(dev, "steamdeck") == 0) return "D-TRK Steam Deck";
+    if (std::strcmp(dev, "linux-x64") == 0) return "D-TRK Linux x64";
+  }
+  if (rg351v::selected()) return "D-TRK RG351V";
+#if defined(__x86_64__) || defined(_M_X64)
+  if (std::getenv("SteamDeck")) return "D-TRK Steam Deck";
+  return "D-TRK Linux x64";
+#else
+  return "D-TRK Brick";
+#endif
+}
 const char* lastResetText() { return "APP START"; }
 bool appendCpuProfile(const char* head, const audio::Profile& profile) {
   std::ofstream out(fs::resolve("/diag/cpuprof.txt"), std::ios::app);

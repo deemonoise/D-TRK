@@ -914,7 +914,11 @@ void MidiDialog::drawKnobs(LGFX_Sprite& s, int y0) {
   const mt::Project& p = app_.project();
   if (n == 0) {
     s.setTextColor(kDim);
+#ifdef DTRK_BRICK
+    s.drawString("NO KNOBS - SELECT+TURN A KNOB ON A ROW", 16, y0 + kHeaderH + (kRowH - kCharH) / 2);
+#else
     s.drawString("NO KNOBS - SHIFT+TURN A KNOB ON A ROW", 16, y0 + kHeaderH + (kRowH - kCharH) / 2);
+#endif
   }
   char buf[24];
   for (int r = knobTop_; r < n && r < knobTop_ + kKnobRows; ++r) {

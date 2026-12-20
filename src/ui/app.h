@@ -63,6 +63,31 @@ class App {
   bool clearBrickGrid();
   bool brickUndoAvailable();
   TrackScreen* brickMixer();
+  TrackScreen* brickScene();
+  bool brickPerfPadActive();
+  bool brickXyPadActive();
+  void openBrickPerfPad();
+  void openBrickXyPad();
+  void closeBrickPerfOverlay();
+  void brickPerfButton(int btnIdx, bool down, bool shift);
+  void brickPerfArrow(bool horizontal, int delta, bool coarse);
+  void brickPerfBank(bool shift);
+  void brickPerfSecondary(bool shift);
+  void brickPerfReleaseButtons();
+  void brickXyMove(int dx, int dy, bool fine);
+  void brickXyHold(bool down);
+  void brickXyToggleLatch();
+  void deckTransport();
+  void deckRecord(bool motionOnly = false);
+  void deckFill(bool down);
+  void deckUndo();
+  void deckNoteOn(int note, uint8_t vel);
+  void deckNoteOff(int note);
+  void deckToggleMute(int track);
+  void deckToggleSolo(int track);
+  bool deckRecording() const { return grid_.recording() || motionRecording(); }
+  bool deckFillActive() const { return status_.fill || deckFillHeld_; }
+  void deckAllOff();
   void requestQuit();
   bool quitConfirmed() const { return quitConfirmed_; }
 #endif
@@ -380,6 +405,17 @@ class App {
   bool transportLocked_ = false;
 #ifdef DTRK_BRICK
   bool quitConfirmed_ = false;
+  bool brickPerfPad_ = false;
+  bool brickPerfBank2_ = false;
+  int8_t brickPerfBtnPad_[4] = {-1, -1, -1, -1};
+  uint8_t brickPerfLatch_ = 0;
+  int16_t brickXyX_ = kScreenW / 2, brickXyY_ = kAreaH / 2;
+  bool brickXyDown_ = false;
+  bool brickXyLatch_ = false;
+  bool deckFillHeld_ = false;
+  bool bleInWasConnected_ = false;
+  void syncBrickPerfState();
+  void drawBrickPerfPad(LGFX_Sprite& s, int y0, int h);
 #endif
   bool dirty_ = true;
   uint32_t lastDraw_ = 0;

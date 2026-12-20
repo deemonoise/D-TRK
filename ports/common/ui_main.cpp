@@ -1,4 +1,5 @@
 #include "ui_brick_controls.h"
+#include "deck_panel.h"
 #include "brick_runtime.h"
 #include "recorder.h"
 #include "output_gain.h"
@@ -612,11 +613,22 @@ bool verify(brick::Controls& controls, ui::App& app, Device& device, LGFX& lcd) 
   std::puts("Brick UI: numeric and name axes, GRID clear/undo, 16 steps, transport, save/load, L1/R1 screens, L2/R2 pages/views/tracks, Y encoder click, MIX pan/volume/solo/mute and modal input OK");
   return true;
 }
-int run(bool test, bool fullscreen, bool headless) {
+bool detectDeckCanvas(int cliDeck) {
+  if (cliDeck > 0) return true;
+  if (cliDeck < 0) return false;
+  if (const char* env = SDL_getenv("DTRK_DECK"); env && *env) {
+    if (std::strcmp(env, "1") == 0) return true;
+    if (std::strcmp(env, "0") == 0) return false;
+  }
+  if (const char* dev = SDL_getenv("DTRK_DEVICE"); dev && std::strcmp(dev, "steamdeck") == 0) return true;
+  if (const char* sd = SDL_getenv("SteamDeck"); sd && std::strcmp(sd, "1") == 0) return true;
+  return false;
+}
+int run(bool test, bool fullscreen, bool headless, bool deckCanvas) {
   Scratch scratch;
   if (test && !scratch.open()) return 1;
   LGFX lcd;
-  if (!lcd.begin(fullscreen, headless)) {
+  if (!lcd.begin(fullscreen, headless, !test && deckCanvas)) {
     SDL_Log("Display: %s", SDL_GetError());
     return 1;
   }
@@ -651,6 +663,10 @@ int run(bool test, bool fullscreen, bool headless) {
   if (hw::ble::wanted()) hw::ble::begin();
   brick::Controls controls(*app, lcd);
   brick::Input input(controls);
+  brick::DeckPanel deck(*app, lcd);
+  if (lcd.deckCanvas()) {
+    lcd.deckOverlay = [&deck](SDL_Renderer* r, bool panelsVisible) { deck.draw(r, panelsVisible); };
+  }
   Device device;
   if (!device.open()) {
     SDL_Log("Audio output: %s", SDL_GetError());
@@ -673,35 +689,145 @@ int run(bool test, bool fullscreen, bool headless) {
     return verify(controls, *app, device, lcd) ? 0 : 1;
   }
   SDL_PauseAudioDevice(device.id, 0);
+  lcd.enableGamescopeMultitouch();
+  const uint32_t touchReassertAt = SDL_GetTicks() + 1500;
+  bool touchReasserted = false;
+  bool trackerPointerActive = false;
+  int64_t trackerPointerId = 0;
+  auto handlePointerDown = [&](int64_t id, int lx, int ly) {
+    if (lcd.deckCanvas() && deck.pointerDown(id, lx, ly)) return;
+    int tx = lx, ty = ly;
+    if (!lcd.mapToTracker(lx, ly, tx, ty)) return;
+    if (!trackerPointerActive || trackerPointerId == id) {
+      trackerPointerActive = true;
+      trackerPointerId = id;
+      lcd.touch(tx, ty, true);
+      app->tick();
+    }
+  };
+  auto handlePointerMove = [&](int64_t id, int lx, int ly, bool pressed) {
+    if (lcd.deckCanvas() && deck.pointerMove(id, lx, ly)) return;
+    if (trackerPointerActive && trackerPointerId == id) {
+      int tx = lx, ty = ly;
+      if (!lcd.mapToTracker(lx, ly, tx, ty)) {
+        const SDL_Rect r = lcd.trackerRect();
+        tx = std::clamp((lx - r.x) * LGFX::width / r.w, 0, LGFX::width - 1);
+        ty = std::clamp((ly - r.y) * LGFX::height / r.h, 0, LGFX::height - 1);
+      }
+      lcd.touch(tx, ty, pressed);
+    }
+  };
+  auto handlePointerUp = [&](int64_t id, int lx, int ly) {
+    if (lcd.deckCanvas() && deck.pointerUp(id, lx, ly)) return;
+    if (trackerPointerActive && trackerPointerId == id) {
+      trackerPointerActive = false;
+      int tx = lx, ty = ly;
+      if (!lcd.mapToTracker(lx, ly, tx, ty)) {
+        const SDL_Rect r = lcd.trackerRect();
+        tx = std::clamp((lx - r.x) * LGFX::width / r.w, 0, LGFX::width - 1);
+        ty = std::clamp((ly - r.y) * LGFX::height / r.h, 0, LGFX::height - 1);
+      }
+      lcd.touch(tx, ty, false);
+      app->tick();
+    }
+  };
   while (!controls.exiting()) {
     SDL_Event e;
     while (!controls.exiting() && SDL_PollEvent(&e)) {
+      if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+        if (e.key.keysym.sym == SDLK_F11 ||
+            (e.key.keysym.sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT))) {
+          lcd.toggleFullscreen();
+          app->invalidate();
+          continue;
+        }
+        if (e.key.keysym.sym == SDLK_F10 && lcd.deckCanvas()) {
+          deck.releaseAll();
+          lcd.setDeckPanels(!lcd.deckPanels());
+          app->invalidate();
+          continue;
+        }
+      }
+      if (input.remapping() && lcd.deckCanvas() && e.type == SDL_MOUSEBUTTONDOWN &&
+          e.button.which != SDL_TOUCH_MOUSEID) {
+        int tx = 0, ty = 0;
+        if (lcd.mapToTracker(e.button.x, e.button.y, tx, ty)) {
+          e.button.x = tx;
+          e.button.y = ty;
+        }
+      }
       if (input.event(e)) continue;
       switch (e.type) {
         case SDL_QUIT:
           controls.requestQuit();
           break;
         case SDL_WINDOWEVENT:
-          if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) controls.reset();
-          if (e.window.event == SDL_WINDOWEVENT_EXPOSED) app->invalidate();
+          if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+            controls.reset();
+            deck.releaseAll();
+            if (trackerPointerActive) {
+              trackerPointerActive = false;
+              lcd.touch(0, 0, false);
+            }
+          }
+          if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+            lcd.enableGamescopeMultitouch();
+            app->invalidate();
+          }
+          if (e.window.event == SDL_WINDOWEVENT_EXPOSED ||
+              e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
+            app->invalidate();
+          }
           break;
+        case SDL_FINGERDOWN: {
+          int lx = 0, ly = 0;
+          if (lcd.windowToLogical(e.tfinger.x, e.tfinger.y, lx, ly))
+            handlePointerDown(static_cast<int64_t>(e.tfinger.fingerId), lx, ly);
+          break;
+        }
+        case SDL_FINGERMOTION: {
+          int lx = 0, ly = 0;
+          if (lcd.windowToLogical(e.tfinger.x, e.tfinger.y, lx, ly))
+            handlePointerMove(static_cast<int64_t>(e.tfinger.fingerId), lx, ly, true);
+          break;
+        }
+        case SDL_FINGERUP: {
+          int lx = 0, ly = 0;
+          lcd.windowToLogical(e.tfinger.x, e.tfinger.y, lx, ly);
+          handlePointerUp(static_cast<int64_t>(e.tfinger.fingerId), lx, ly);
+          break;
+        }
         case SDL_MOUSEBUTTONDOWN:
+          if (e.button.which != SDL_TOUCH_MOUSEID && e.button.button == SDL_BUTTON_LEFT &&
+              !input.suppressDesktopMouse()) {
+            handlePointerDown(brick::DeckPanel::kMouseId, e.button.x, e.button.y);
+          }
+          break;
         case SDL_MOUSEBUTTONUP:
-          if (e.button.button == SDL_BUTTON_LEFT) {
-            lcd.touch(e.button.x, e.button.y, e.type == SDL_MOUSEBUTTONDOWN);
-            app->tick();
+          if (e.button.which != SDL_TOUCH_MOUSEID && e.button.button == SDL_BUTTON_LEFT) {
+            handlePointerUp(brick::DeckPanel::kMouseId, e.button.x, e.button.y);
           }
           break;
         case SDL_MOUSEMOTION:
-          lcd.touch(e.motion.x, e.motion.y, e.motion.state & SDL_BUTTON_LMASK);
+          if (e.motion.which != SDL_TOUCH_MOUSEID && (e.motion.state & SDL_BUTTON_LMASK) &&
+              !input.suppressDesktopMouse()) {
+            handlePointerMove(brick::DeckPanel::kMouseId, e.motion.x, e.motion.y, true);
+          }
           break;
       }
     }
+    if (!touchReasserted && SDL_TICKS_PASSED(SDL_GetTicks(), touchReassertAt)) {
+      touchReasserted = true;
+      lcd.enableGamescopeMultitouch();
+    }
     input.tick();
     controls.tick();
+    if (lcd.deckCanvas()) deck.sync();
     app->tick();
     SDL_Delay(2);
   }
+  deck.releaseAll();
+  lcd.deckOverlay = {};
   controls.reset();
   if (brick::recording()) {
     mt::link::RecStopRep rep{};
@@ -714,14 +840,19 @@ int run(bool test, bool fullscreen, bool headless) {
 }  // namespace
 int main(int argc, char** argv) {
   bool test = false, fullscreen = true;
+  int cliDeck = 0;
   for (int i = 1; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--self-test")) {
       test = true;
       fullscreen = false;
-    } else if (!std::strcmp(argv[i], "--windowed"))
+    } else if (!std::strcmp(argv[i], "--windowed")) {
       fullscreen = false;
-    else {
-      std::fprintf(stderr, "Usage: %s [--windowed] [--self-test]\n", argv[0]);
+    } else if (!std::strcmp(argv[i], "--deck")) {
+      cliDeck = 1;
+    } else if (!std::strcmp(argv[i], "--no-deck")) {
+      cliDeck = -1;
+    } else {
+      std::fprintf(stderr, "Usage: %s [--windowed] [--deck|--no-deck] [--self-test]\n", argv[0]);
       return 2;
     }
   }
@@ -736,7 +867,7 @@ int main(int argc, char** argv) {
     SDL_Log("%s", SDL_GetError());
     return 1;
   }
-  int result = run(test, fullscreen, headless);
+  int result = run(test, fullscreen, headless, detectDeckCanvas(cliDeck));
   SDL_Quit();
   return result;
 }

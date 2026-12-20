@@ -25,31 +25,45 @@ extern const lgfx::IFont Font0;
 class LGFX_Sprite;
 class LGFX {
  public:
-  bool begin(bool fullscreen, bool headless = false);
+  bool begin(bool fullscreen, bool headless = false, bool deckCanvas = false);
   ~LGFX();
   std::function<void(LGFX_Sprite&)> overlay;
+  std::function<void(SDL_Renderer*, bool panelsVisible)> deckOverlay;
   bool getTouch(int32_t* x, int32_t* y);
   void touch(int x, int y, bool pressed);
-  void present(const uint16_t* frame, const uint16_t* sharp = nullptr);
+  void present(const uint16_t* frame, const uint16_t* sharp = nullptr, const uint16_t* hd = nullptr);
   void startWrite() {}
   void endWrite() { present(lines_.data()); }
   void pushImageDMA(int x, int y, int width, int height, const lgfx::swap565_t* data);
   void invertDisplay(bool on) { inverted_ = on; }
   void writeCommand(int command) { idleColor_ = command == 0x39; }
   static constexpr int width = 480, height = 320;
+  static constexpr int hdWidth = 960, hdHeight = 640;
+  static constexpr int deckWidth = 1280, deckHeight = 800;
   static constexpr int sharpWidth = rg35xxsp::kDisplayWidth, sharpHeight = rg35xxsp::kRasterHeight;
   bool sharpText() const { return sharpTexture_ != nullptr; }
+  bool hdText() const { return hdTexture_ != nullptr; }
+  bool deckCanvas() const { return deckCanvas_; }
+  bool deckPanels() const { return deckCanvas_ && deckPanels_; }
+  void setDeckPanels(bool show);
+  void toggleFullscreen();
+  void enableGamescopeMultitouch();
+  SDL_Rect trackerRect() const;
+  bool windowToLogical(float normX, float normY, int& lx, int& ly) const;
+  bool mapToTracker(int lx, int ly, int& tx, int& ty) const;
 
  private:
   bool createTextures(bool sharpRequested);
-  void copyFrame(bool sharp);
+  void copyFrame(bool sharp, bool hd);
   std::unique_ptr<LGFX_Sprite> composite_;
   SDL_Window* window_ = nullptr;
   SDL_Renderer* renderer_ = nullptr;
   SDL_Texture* texture_ = nullptr;
   SDL_Texture* sharpTexture_ = nullptr;
+  SDL_Texture* hdTexture_ = nullptr;
   std::vector<uint16_t> lines_, native_;
   bool inverted_ = false, idleColor_ = false, pressed_ = false;
+  bool deckCanvas_ = false, deckPanels_ = true, fullscreen_ = false;
   int touchX_ = 0, touchY_ = 0;
 };
 
@@ -60,7 +74,10 @@ class LGFX_Sprite {
   void setColorDepth(int) {}
   void* createSprite(int w, int h);
   void* getBuffer() { return pixels_.data(); }
-  void pushSprite(int, int) { display_->present(pixels_.data(), sharpPixels_.empty() ? nullptr : sharpPixels_.data()); }
+  void pushSprite(int, int) {
+    display_->present(pixels_.data(), sharpPixels_.empty() ? nullptr : sharpPixels_.data(),
+                      hdPixels_.empty() ? nullptr : hdPixels_.data());
+  }
   void fillScreen(uint16_t color) { fillRect(0, 0, width_, height_, color); }
   void setClipRect(int x, int y, int w, int h);
   void clearClipRect() { clip_ = {0, 0, width_, height_}; }
@@ -80,9 +97,14 @@ class LGFX_Sprite {
  private:
   friend class LGFX;
   void drawSharpString(const char* text, int x, int y, uint16_t color);
+  void drawHdString(const char* text, int x, int y, uint16_t color);
+  void drawHdLine(int x, int y, int x2, int y2, uint16_t color);
+  void drawHdCircle(int x, int y, int r, uint16_t color);
+  void blendHdPixel(int px, int py, uint16_t color, int alpha15);
   LGFX* display_;
-  std::vector<uint16_t> pixels_, sharpPixels_;
+  std::vector<uint16_t> pixels_, sharpPixels_, hdPixels_;
   int width_ = 0, height_ = 0, textSize_ = 1;
+  bool suppressHd_ = false;
   uint16_t textColor_ = 0xffff;
   const lgfx::IFont* font_ = &fonts::AsciiFont8x16;
   SDL_Rect clip_{};

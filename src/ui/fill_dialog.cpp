@@ -152,7 +152,11 @@ FillDialog::FillDialog(App& app) : app_(app) {
   params_[kAMutate] = {"Mutate", [this](char* o, int n) { snprintf(o, n, "%u %%", a_->mutate); },
                        [this](int d) { a_->mutate = clampu8(a_->mutate + d, 0, 100); }};
   params_[kACapture] = {"Capture", [](char* o, int n) { snprintf(o, n, "SAVE DEST AS PATTERN"); }, nullptr};
+#ifdef DTRK_BRICK
+  params_[kReseed] = {"Reseed", [](char* o, int n) { snprintf(o, n, "A / SEL+A"); }, nullptr};
+#else
   params_[kReseed] = {"Reseed", [](char* o, int n) { snprintf(o, n, "CLICK / SHIFT+CLICK"); }, nullptr};
+#endif
   params_[kOk] = {"OK", nullptr, nullptr};
   params_[kCancel] = {"Cancel", [](char* o, int n) { snprintf(o, n, "LONG PRESS"); }, nullptr};
   initGenParams();

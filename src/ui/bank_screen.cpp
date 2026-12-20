@@ -158,7 +158,11 @@ void BankScreen::onMenu(int id) {
     }
     case kCopyTo:
       copyFrom_ = pat;
+#ifdef DTRK_BRICK
+      app_.toast("PICK TARGET, PRESS A");
+#else
       app_.toast("TAP TARGET");
+#endif
       break;
     case kClear: {
       const MenuItem items[] = {{"Cancel", kCancel}, {"Clear! (confirm)", kClearConfirm}};

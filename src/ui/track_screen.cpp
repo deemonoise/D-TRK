@@ -825,6 +825,19 @@ void TrackScreen::onInput(const hw::InputEvent& ev) {
   // Steps editor: turn = cursor, Shift + turn = rotate, A + turn = toggle and step on.
   if (page_ == kPgIns && list_.sel() == kStepsRow) {
     if (stepsEdit() && ev.type == hw::InputType::EncTurn) {
+#ifdef DTRK_BRICK
+      if (ev.axis != hw::InputAxis::Encoder) {
+        if (ev.axis == hw::InputAxis::Horizontal) {
+          if (ev.physicalShift) rotateSteps(ev.delta);
+          else gateCur_ = clampi(gateCur_ + ev.delta, 0, 15);
+        } else {
+          const bool on = ev.delta < 0;
+          const uint16_t bit = static_cast<uint16_t>(1u << (gateCur_ & 15));
+          if (((cfg().gateMask & bit) != 0) != on) toggleStep(gateCur_);
+        }
+        return;
+      }
+#endif
       if (ev.shift) rotateSteps(ev.delta);
       else gateCur_ = clampi(gateCur_ + ev.delta, 0, 15);
       return;
@@ -832,6 +845,14 @@ void TrackScreen::onInput(const hw::InputEvent& ev) {
     if (ev.type == hw::InputType::EditTurn) {
       if (list_.holdEdit()) {
         syncSteps();
+#ifdef DTRK_BRICK
+        if (ev.axis == hw::InputAxis::Vertical) {
+          const bool on = ev.delta > 0;
+          const uint16_t bit = static_cast<uint16_t>(1u << (gateCur_ & 15));
+          if (((cfg().gateMask & bit) != 0) != on) toggleStep(gateCur_);
+          return;
+        }
+#endif
         const int dir = ev.delta > 0 ? 1 : -1;
         for (int k = 0; k < (ev.delta > 0 ? ev.delta : -ev.delta); ++k) {
           toggleStep(gateCur_);
@@ -984,10 +1005,11 @@ void TrackScreen::onBack() {
   } else if (mixer_ && (panSel_ >= 0 || xfSel_ != kXfNone)) {
     panSel_ = -1;
     xfSel_ = kXfNone;
+#ifndef DTRK_BRICK
   } else if (mixer_) {
     togglePerf();
-  }
-  else if (list_.editing()) leaveEdit();
+#endif
+  } else if (!mixer_ && list_.editing()) leaveEdit();
 }
 
 bool TrackScreen::recShown() const { return app_.rec().shownIn(RecDialog::Mode::Sd); }
@@ -1268,22 +1290,166 @@ void TrackScreen::brickSceneEndMenu(bool endB) {
 
 void TrackScreen::brickMixMenu() {
   if (!brickMixerActive()) return;
-  enum { Controls, Record, Scenes, Perf, SceneA, SceneB };
-  const MenuItem items[] = {{brickMixTracks_ ? "Main controls" : "Track controls", Controls},
-                            {app_.rec().sdTaking() ? "Stop recording" : "Record...", Record},
-                            {"Scenes...", Scenes}, {app_.perf().on() ? "PERF off" : "PERF on", Perf},
-                            {"Scene A...", SceneA}, {"Scene B...", SceneB}};
-  app_.menu().open("MIX", items, sizeof(items) / sizeof(items[0]), [this](int id) {
+  enum { Controls, PerfPad, PerfXy, Scenes, SceneA, SceneB, Record };
+  MenuItem items[7];
+  int n = 0;
+  items[n++] = {brickMixTracks_ ? "Main controls" : "Track controls", Controls};
+  items[n++] = {"PERF pad...", PerfPad};
+  items[n++] = {"PERF XY pad...", PerfXy};
+  items[n++] = {"Scenes...", Scenes};
+  items[n++] = {"Scene A...", SceneA};
+  items[n++] = {"Scene B...", SceneB};
+  items[n++] = {app_.rec().sdTaking() ? "Stop recording" : "Record...", Record};
+  app_.menu().open("MIX", items, n, [this](int id) {
     if (!brickMixerActive()) return;
     switch (id) {
       case Controls:
         brickMixTracks_ = !brickMixTracks_;
         app_.toast(brickMixTracks_ ? "TRACKS: UP/DN VOL  L/R PAN" : "MAIN: UP/DN VOL  L/R FADE");
         break;
-      case Record: if (app_.rec().sdTaking()) app_.rec().stop(); else openRec(); break;
+      case PerfPad: app_.openBrickPerfPad(); break;
+      case PerfXy: app_.openBrickXyPad(); break;
       case Scenes: setSceneView(true); break;
-      case Perf: togglePerf(); break;
       case SceneA: case SceneB: brickSceneEndMenu(id == SceneB); break;
+      case Record: if (app_.rec().sdTaking()) app_.rec().stop(); else openRec(); break;
+    }
+    app_.invalidate();
+  });
+  app_.invalidate();
+}
+
+void TrackScreen::brickSceneArrow(bool horizontal, int delta, bool coarse) {
+  if (!brickSceneActive()) return;
+  if (horizontal) {
+    const int dir = delta < 0 ? -1 : 1;
+    if (brickSceneMaster_) {
+      brickSceneMaster_ = false;
+      if (dir > 0) app_.setCurTrack((firstTrack() + kStrips) % mt::kTracks);
+      else app_.setCurTrack(firstTrack() + kStrips - 1);
+    } else {
+      const int tr = app_.curTrack();
+      const int strip = tr % kStrips;
+      if (dir > 0 && strip == kStrips - 1) {
+        brickSceneMaster_ = true;
+      } else if (dir < 0 && strip == 0) {
+        app_.setCurTrack((firstTrack() + kStrips) % mt::kTracks);
+        brickSceneMaster_ = true;
+      } else {
+        app_.setCurTrack(tr + dir);
+      }
+    }
+    app_.invalidate();
+    return;
+  }
+  const int step = delta * (coarse ? 8 : 1);
+  if (brickSceneMaster_) {
+    scnNudgeMst(step);
+    app_.invalidate();
+    return;
+  }
+  const int tr = app_.curTrack();
+  if (app_.project().tracks[tr].out != mt::TrackOut::Int) {
+    app_.toast("MIDI TRACK");
+    return;
+  }
+  scnNudgeTrk(tr, step);
+  app_.invalidate();
+}
+
+void TrackScreen::brickScenePage(int delta, bool shift) {
+  if (!brickSceneActive()) return;
+  if (shift) {
+    scnEdit_ = ((scnEdit_ + delta) % mt::kScenes + mt::kScenes) % mt::kScenes;
+    scnCopy_ = false;
+    parkFader();
+    char msg[20];
+    snprintf(msg, sizeof(msg), "EDIT SCENE %d", scnEdit_ + 1);
+    app_.toast(msg);
+  } else if (brickSceneMaster_) {
+    sceneMasterParam(delta);
+    char msg[20];
+    snprintf(msg, sizeof(msg), "MASTER %s", mt::sceneMstName(scnMst_));
+    app_.toast(msg);
+  } else {
+    scnPar_ = ((scnPar_ + delta) % mt::kScnTrk + mt::kScnTrk) % mt::kScnTrk;
+    char msg[20];
+    snprintf(msg, sizeof(msg), "PARAM %s", mt::sceneTrkName(scnPar_));
+    app_.toast(msg);
+  }
+  app_.invalidate();
+}
+
+void TrackScreen::brickSceneUnset() {
+  if (!brickSceneActive()) return;
+  if (brickSceneMaster_) sceneMasterUnset();
+  else sceneHoldClick(app_.curTrack());
+  app_.invalidate();
+}
+
+void TrackScreen::brickSceneSolo(bool shift) {
+  if (!brickSceneActive()) return;
+  if (shift) {
+    brickSceneUnset();
+    return;
+  }
+  if (!brickSceneMaster_) {
+    toggleMuteSolo(app_.curTrack(), true);
+    app_.invalidate();
+  }
+}
+
+void TrackScreen::brickSceneExit() {
+  if (!brickSceneActive()) return;
+  setSceneView(false);
+  app_.invalidate();
+}
+
+void TrackScreen::brickScenePickMenu(bool copy) {
+  char names[mt::kScenes][24];
+  MenuItem choices[mt::kScenes];
+  for (int i = 0; i < mt::kScenes; ++i) {
+    snprintf(names[i], sizeof(names[i]), "Scene %d%s", i + 1, i == scnEdit_ ? " (current)" : "");
+    choices[i] = {names[i], i};
+  }
+  app_.menu().openChild(copy ? "COPY SCENE TO" : "EDIT SCENE", choices, mt::kScenes, [this, copy](int dst) {
+    if (!brickSceneActive()) return;
+    if (copy) {
+      if (dst != scnEdit_) {
+        engine::lockProject();
+        app_.project().scenes[dst] = app_.project().scenes[scnEdit_];
+        mt::syncSceneLive(app_.project());
+        engine::unlockProject();
+        app_.markDirty();
+      }
+      char msg[24];
+      snprintf(msg, sizeof(msg), "SCENE %d > %d", scnEdit_ + 1, dst + 1);
+      app_.toast(msg);
+    }
+    scnEdit_ = dst;
+    scnCopy_ = false;
+    parkFader();
+    app_.invalidate();
+  });
+}
+
+void TrackScreen::brickSceneMenu() {
+  if (!brickSceneActive()) return;
+  enum { kCap, kClr, kCpy, kPick, kDone };
+  const MenuItem items[] = {{"Capture mix", kCap},
+                            {"Clear scene", kClr},
+                            {"Copy scene to...", kCpy},
+                            {"Edit scene...", kPick},
+                            {"Done", kDone}};
+  char title[16];
+  snprintf(title, sizeof(title), "SCENE %d", scnEdit_ + 1);
+  app_.menu().open(title, items, sizeof(items) / sizeof(items[0]), [this](int id) {
+    if (!brickSceneActive()) return;
+    switch (id) {
+      case kCap: scnCapture(); break;
+      case kClr: scnClear(); break;
+      case kCpy: brickScenePickMenu(true); return;
+      case kPick: brickScenePickMenu(false); return;
+      case kDone: setSceneView(false); break;
     }
     app_.invalidate();
   });
@@ -1374,7 +1540,11 @@ void TrackScreen::mixerTouch(const TouchEvent& ev) {
   const int pos = clampi(ev.y - fy, 0, kFaderH);  // 0 = top
   if (strip == kMaster) {
     if (part == Part::Perf) {
+#ifdef DTRK_BRICK
+      if (ev.type == TouchType::Tap) app_.openBrickPerfPad();
+#else
       if (ev.type == TouchType::Tap) togglePerf();
+#endif
       return;
     }
     if (part == Part::Fader) setMasterVol(mt::kMasterVolMax - pos * mt::kMasterVolMax / kFaderH);
@@ -1667,6 +1837,10 @@ void TrackScreen::setSceneView(bool on) {
     panSel_ = -1;
     scnEdit_ = app_.project().sceneB;
     parkFader();
+#ifdef DTRK_BRICK
+    brickSceneMaster_ = false;
+    app_.toast("L/R TRK  U/D VAL  L2/R2 PAR  Y CLR");
+#endif
   } else {
     scnView_ = scnCopy_ = false;
     if (xfSaved_ >= 0) setXfade(xfSaved_);
@@ -1824,6 +1998,9 @@ int TrackScreen::pnlHit(int x, int y) const {
 void TrackScreen::pnlTouch(const TouchEvent& ev) {
   if (ev.type != TouchType::Tap) return;
   const int b = pnlHit(ev.x, ev.y);
+#ifdef DTRK_BRICK
+  if (b < 0 || b >= kPnlCols) return;
+#endif
   const bool left = ev.x < pnlX(b % kPnlCols) + kPnlBtnW / 2;  // < or > of SCN / VOL
   switch (b) {
     case kPbScn:
@@ -1924,8 +2101,15 @@ void TrackScreen::drawScene(LGFX_Sprite& s, int y0) {
     s.drawString("M", x + 3 + (kBtnW - kCharW) / 2, by + (kBtnH - kCharH) / 2);
     s.setTextColor(t.solo ? kBg : kDim);
     s.drawString("S", x + 3 + kBtnW + 2 + (kBtnW - kCharW) / 2, by + (kBtnH - kCharH) / 2);
+#ifdef DTRK_BRICK
+    if (!brickSceneMaster_ && tr == app_.curTrack())
+      s.drawRect(x, y0, kStripW - 1, kBtnY + kBtnH + 2, kCursor);
+#endif
   }
   s.drawFastVLine(kMasterX - 4, y0, kPnlY - 4, kDim);  // the panel below spans the width
+#ifdef DTRK_BRICK
+  if (brickSceneMaster_) s.drawRect(kMasterX - 2, y0, kMasterW + 2, kBtnY + kBtnH + 2, kCursor);
+#endif
   s.setTextColor(kCursor);
   const char* mn = mt::sceneMstName(scnMst_);
   s.drawString(mn, kMasterX + (kMasterW - static_cast<int>(strlen(mn)) * kCharW) / 2, y0 + kNameY);
@@ -1946,6 +2130,37 @@ void TrackScreen::drawScene(LGFX_Sprite& s, int y0) {
 void TrackScreen::drawPanel(LGFX_Sprite& s, int y0) {
   const mt::Project& p = app_.project();
   char buf[16];
+#ifdef DTRK_BRICK
+  for (int b = 0; b < kPnlCols; ++b) {
+    const int x = pnlX(b), y = y0 + pnlY(0);
+    const bool info = b == kPbEnd || b == kPbXf;
+    s.fillRect(x, y, kPnlBtnW, kPnlRowH, info ? kBg : kBeatBg);
+    s.drawRect(x, y, kPnlBtnW, kPnlRowH, info ? kBeatBg : kDim);
+    uint16_t col = kText;
+    switch (b) {
+      case kPbScn: snprintf(buf, sizeof(buf), "EDIT %d", scnEdit_ + 1); col = kCursor; break;
+      case kPbPar:
+        snprintf(buf, sizeof(buf), "%s", brickSceneMaster_ ? mt::sceneMstName(scnMst_) : mt::sceneTrkName(scnPar_));
+        col = kYellow;
+        break;
+      case kPbEnd:
+        snprintf(buf, sizeof(buf), "A:%d B:%d", p.sceneA + 1, p.sceneB + 1);
+        col = kDim;
+        break;
+      default:
+        snprintf(buf, sizeof(buf), "X%d", p.xfade);
+        col = kDim;
+        break;
+    }
+    const int ty = y + (kPnlRowH - kCharH) / 2;
+    s.setTextColor(col);
+    s.drawString(buf, x + (kPnlBtnW - static_cast<int>(strlen(buf)) * kCharW) / 2, ty);
+  }
+  const char* foot = "L/R:TRK U/D:VAL L2/R2:PAR Y:CLR X:MENU B:DONE";
+  const int fy = y0 + pnlY(1) + (kPnlRowH - kCharH) / 2;
+  s.setTextColor(kDim);
+  s.drawString(foot, (kScreenW - static_cast<int>(strlen(foot)) * kCharW) / 2, fy);
+#else
   for (int b = 0; b < 2 * kPnlCols; ++b) {
     const int x = pnlX(b % kPnlCols), y = y0 + pnlY(b / kPnlCols);
     const bool info = b == kPbEnd || b == kPbXf;
@@ -1975,6 +2190,7 @@ void TrackScreen::drawPanel(LGFX_Sprite& s, int y0) {
       s.drawString(">", x + kPnlBtnW - 8 - kCharW, ty);
     }
   }
+#endif
 }
 
 }  // namespace ui

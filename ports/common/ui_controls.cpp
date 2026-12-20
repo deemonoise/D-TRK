@@ -28,6 +28,34 @@ bool Controls::navigation(B key, bool down) {
   }
   const bool screen = key == B::L1 || key == B::R1;
   if (!screen && (pointer_ || (key != B::L2 && key != B::R2))) return false;
+  if (!pointer_ && app_.brickPerfPadActive()) {
+    if (!down) return true;
+    repeatKey_ = B::Count;
+    if (screen) {
+      app_.closeBrickPerfOverlay();
+      app_.cycleBrickTab(delta(key));
+    } else if (key == B::L2 && !held(B::Start)) {
+      app_.brickPerfBank(held(B::Select));
+    } else if (key == B::R2 && !held(B::Start)) {
+      app_.brickPerfSecondary(held(B::Select));
+    }
+    return true;
+  }
+  if (!pointer_ && app_.brickXyPadActive()) {
+    if (!down) return true;
+    if (screen) {
+      repeatKey_ = B::Count;
+      app_.closeBrickPerfOverlay();
+      app_.cycleBrickTab(delta(key));
+    } else if (key == B::L2 && held(B::Select)) {
+      repeatKey_ = B::Count;
+      app_.closeBrickPerfOverlay();
+    } else if (key == B::R2) {
+      repeatKey_ = B::Count;
+      app_.openBrickPerfPad();
+    }
+    return true;
+  }
   const bool blocked = held(B::A) || held(B::B) || held(B::Start);
   if (down) repeatKey_ = B::Count;
   if (key == B::L2) {
@@ -46,6 +74,8 @@ bool Controls::navigation(B key, bool down) {
   if (blocked) return true;
   if (screen) {
     app_.cycleBrickTab(delta(key));
+  } else if (auto* scn = app_.brickScene()) {
+    scn->brickScenePage(delta(key), key == B::L2 ? leftPageShift_ : held(B::Select));
   } else if (app_.brickMixer() || (key == B::L2 ? leftPageShift_ : held(B::Select))) {
     app_.moveBrickTrack(delta(key));
   } else {
@@ -82,7 +112,19 @@ void Controls::arrow(B b) {
     app_.invalidate();
     return;
   }
+  if (app_.brickPerfPadActive()) {
+    app_.brickPerfArrow(horizontal(b), horizontal(b) ? delta(b) : -delta(b), held(B::Select));
+    return;
+  }
+  if (app_.brickXyPadActive()) {
+    app_.brickXyMove(horizontal(b) ? delta(b) : 0, horizontal(b) ? 0 : delta(b), held(B::L2));
+    return;
+  }
   if (consumeA_) return;
+  if (auto* scn = app_.brickScene()) {
+    scn->brickSceneArrow(horizontal(b), horizontal(b) ? delta(b) : -delta(b), held(B::Select));
+    return;
+  }
   if (auto* mixer = app_.brickMixer()) {
     mixer->brickMixArrow(horizontal(b), horizontal(b) ? delta(b) : -delta(b), held(B::Select));
     return;
@@ -111,7 +153,7 @@ void Controls::press(B b, bool down) {
     if (down) {
       arrow(b);
       repeatKey_ = b;
-      repeatAt_ = SDL_GetTicks() + 340;
+      repeatAt_ = SDL_GetTicks() + (pointer_ || app_.brickXyPadActive() ? 120 : 340);
     } else if (repeatKey_ == b)
       repeatKey_ = B::Count;
     return;
@@ -125,10 +167,39 @@ void Controls::press(B b, bool down) {
     if (down && (b == B::R2 || b == B::B)) pointer(false);
     return;
   }
+  if (app_.brickPerfPadActive()) {
+    if (b == B::A) {
+      app_.brickPerfButton(0, down, held(B::Select));
+      consumeA_ = down;
+    } else if (b == B::B) {
+      app_.brickPerfButton(1, down, held(B::Select));
+      consumeB_ = down;
+    } else if (b == B::X) {
+      app_.brickPerfButton(2, down, held(B::Select));
+    } else if (b == B::Y) {
+      app_.brickPerfButton(3, down, held(B::Select));
+    }
+    return;
+  }
+  if (app_.brickXyPadActive()) {
+    if (b == B::A) {
+      app_.brickXyHold(down);
+      consumeA_ = down;
+    } else if (b == B::Y && down) {
+      app_.brickXyToggleLatch();
+    } else if (b == B::B && down) {
+      app_.closeBrickPerfOverlay();
+      consumeB_ = true;
+    }
+    return;
+  }
   if (b == B::A) {
     if (down) {
       aUsed_ = false;
-      if (auto* mixer = app_.brickMixer()) {
+      if (auto* scn = app_.brickScene()) {
+        scn->brickSceneSolo(held(B::Select));
+        consumeA_ = true;
+      } else if (auto* mixer = app_.brickMixer()) {
         mixer->brickMixToggle(true);
         consumeA_ = true;
       } else if (held(B::Select) && app_.brickGridActive()) {
@@ -143,7 +214,10 @@ void Controls::press(B b, bool down) {
   } else if (b == B::B) {
     if (down) {
       undoB_ = held(B::Select) && app_.brickUndoAvailable();
-      if (auto* mixer = app_.brickMixer()) {
+      if (auto* scn = app_.brickScene()) {
+        scn->brickSceneExit();
+        consumeB_ = true;
+      } else if (auto* mixer = app_.brickMixer()) {
         mixer->brickMixToggle(false);
         consumeB_ = true;
       }
@@ -155,11 +229,13 @@ void Controls::press(B b, bool down) {
     }
   } else if (down && b == B::X) {
     if (app_.tab() == ui::Tab::Mix) repeatKey_ = B::Count;
-    if (auto* mixer = app_.brickMixer()) mixer->brickMixMenu();
+    if (auto* scn = app_.brickScene()) scn->brickSceneMenu();
+    else if (auto* mixer = app_.brickMixer()) mixer->brickMixMenu();
     else app_.onInput({InputType::EncLong, 0, held(B::Select) && app_.tab() == ui::Tab::Inst});
   } else if (down && b == B::Y && !held(B::A) && !held(B::B)) {
     repeatKey_ = B::Count;
-    app_.onInput({InputType::EncClick, 0, held(B::Select)});
+    if (auto* scn = app_.brickScene()) scn->brickSceneUnset();
+    else app_.onInput({InputType::EncClick, 0, held(B::Select)});
   }
 }
 void Controls::pointer(bool on) {
@@ -180,10 +256,11 @@ void Controls::pointer(bool on) {
 void Controls::tick() {
   if (repeatKey_ != B::Count && SDL_TICKS_PASSED(SDL_GetTicks(), repeatAt_)) {
     arrow(repeatKey_);
-    repeatAt_ = SDL_GetTicks() + (pointer_ ? 18 : 70);
+    repeatAt_ = SDL_GetTicks() + (pointer_ || app_.brickXyPadActive() ? 18 : 70);
   }
 }
 void Controls::reset() {
+  app_.brickPerfReleaseButtons();
   if (held(B::Start) && !consumeStart_) app_.onInput({InputType::PlayRelease, 0, false});
   if (aUsed_) app_.onInput({InputType::EditEnd, 0, false});
   if (held(B::B)) app_.dropInput({InputType::BUp, 0, false});

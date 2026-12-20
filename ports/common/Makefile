@@ -15,10 +15,12 @@ CPPFLAGS += -DMT_VOICES=64 -DMT_HEAVY_MAX=64
 CXXFLAGS += -std=c++17 -O2 -pthread -MMD -MP
 LDLIBS += $(SDL_LIBS) -pthread
 
-# Both handhelds use Cortex-A53. Tune the shared DSP for Linux ARM64.
+# Tune the shared DSP per target architecture.
 TARGET_TRIPLE := $(shell $(CXX) -dumpmachine)
 ifneq ($(and $(filter aarch64%,$(TARGET_TRIPLE)),$(findstring linux,$(TARGET_TRIPLE))),)
 CORE_CXXFLAGS := -O3 -mcpu=cortex-a53
+else ifneq ($(filter x86_64%,$(TARGET_TRIPLE)),)
+CORE_CXXFLAGS := -O3
 endif
 
 # Ignore editor-created copies such as "theme 2.cpp".

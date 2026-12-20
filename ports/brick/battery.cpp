@@ -3,6 +3,7 @@
 
 #include <charconv>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 
 namespace brick {
@@ -22,11 +23,57 @@ int readPercent(const std::string& path) {
   if (text.empty() || result.ec != std::errc{} || result.ptr != end || value < 0 || value > 100) return -1;
   return value;
 }
+
+ChargeStatus parseStatus(const std::string& status) {
+  if (status == "Full") return ChargeStatus::Full;
+  if (status == "Charging") return ChargeStatus::Charging;
+  if (status == "Discharging") return ChargeStatus::Discharging;
+  if (status == "Not charging") return ChargeStatus::NotCharging;
+  return ChargeStatus::Unknown;
+}
+
+BatteryState readGenericLinux(const std::string& root) {
+  BatteryState out;
+  std::error_code ec;
+  if (!std::filesystem::is_directory(root, ec)) return out;
+  bool anyPower = false;
+  bool powerOnline = false;
+  bool batteryFound = false;
+  for (const auto& entry : std::filesystem::directory_iterator(root, ec)) {
+    if (ec || !entry.is_directory()) continue;
+    const std::string dir = entry.path().string();
+    const std::string type = readLine(dir + "/type");
+    if (type == "Battery") {
+      if (readLine(dir + "/present") == "0") continue;
+      if (!batteryFound) {
+        out.capacity = readPercent(dir + "/capacity");
+        out.status = parseStatus(readLine(dir + "/status"));
+        batteryFound = true;
+      }
+    } else if (type == "Mains" || type == "USB") {
+      const std::string online = readLine(dir + "/online");
+      if (online == "1") {
+        anyPower = true;
+        powerOnline = true;
+      } else if (online == "0") {
+        anyPower = true;
+      }
+    }
+  }
+  if (anyPower) out.usb = powerOnline ? UsbPower::Online : UsbPower::Offline;
+  return out;
+}
 }  // namespace
 
 BatteryState readBattery(const std::string& root) {
   BatteryState out;
   const bool arkos = rg351v::selected();
+  std::error_code ec;
+  const std::string knownBat = root + (arkos ? "/battery" : "/axp2202-battery");
+  const std::string knownUsb = root + (arkos ? "/usb" : "/axp2202-usb");
+  if (!std::filesystem::is_directory(knownBat, ec) && !std::filesystem::is_directory(knownUsb, ec)) {
+    return readGenericLinux(root);
+  }
   const auto usb = readLine(root + (arkos ? "/usb/online" : "/axp2202-usb/online"));
   // ArkOS exposes USB and mains as separate power supplies.
   const auto ac = arkos ? readLine(root + "/ac/online") : "0";
@@ -36,11 +83,7 @@ BatteryState readBattery(const std::string& root) {
   const auto battery = root + (arkos ? "/battery/" : "/axp2202-battery/");
   if (readLine(battery + "present") == "0") return out;
   out.capacity = readPercent(battery + "capacity");
-  const auto status = readLine(battery + "status");
-  if (status == "Full") out.status = ChargeStatus::Full;
-  if (status == "Charging") out.status = ChargeStatus::Charging;
-  if (status == "Discharging") out.status = ChargeStatus::Discharging;
-  if (status == "Not charging") out.status = ChargeStatus::NotCharging;
+  out.status = parseStatus(readLine(battery + "status"));
   return out;
 }
 

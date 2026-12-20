@@ -45,10 +45,18 @@ class TrackScreen : public Screen {
   void onEnter() override;
 #ifdef DTRK_BRICK
   bool brickMixerActive() const { return mixer_ && !recShown() && !scnView_; }
+  bool brickSceneActive() const { return mixer_ && !recShown() && scnView_; }
   bool brickTrackControls() const { return brickMixTracks_; }
   void brickMixArrow(bool horizontal, int delta, bool coarse);
   void brickMixToggle(bool solo);
   void brickMixMenu();
+  void brickSceneArrow(bool horizontal, int delta, bool coarse);
+  void brickScenePage(int delta, bool shift);
+  void brickSceneSolo(bool shift);
+  void brickSceneUnset();
+  void brickSceneExit();
+  void brickSceneMenu();
+  bool brickSceneMaster() const { return brickSceneMaster_; }
   bool blocksTabChange() const override { return list_.editing(); }
 #endif
   void onLeave() override;
@@ -82,7 +90,9 @@ class TrackScreen : public Screen {
  private:
 #ifdef DTRK_BRICK
   bool brickMixTracks_ = false;
+  bool brickSceneMaster_ = false;
   void brickSceneEndMenu(bool endB);
+  void brickScenePickMenu(bool copy);
 #endif
   // Rows in page order: MAIN, INS (the INT track's insert chain, then its MOD send), FOL (its envelope follower), NOTE,
   // MIDI (contiguous runs, see

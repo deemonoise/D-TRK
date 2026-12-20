@@ -55,9 +55,18 @@ class PerfPad {
   bool xyDown(int x, int y, int w, int h);
   void xyMove(int x, int y, int w, int h);
   void xyUp();
+#ifdef DTRK_BRICK
+  // Studio Deck side-panel XY pad: works from any tab with PERF off, like padPress().
+  bool deckXyDown(int x, int y, int w, int h);
+  void deckXyMove(int x, int y, int w, int h);
+  void deckXyUp();
+  bool isHeldPad(int n) const { return n >= 0 && n < mt::kPerfButtons && held_[kPadHolder + n] >= 0; }
+  bool xyActive() const { return xyTouch_; }
+#endif
   // Every UI tick: a stop or an audio park releases the held effects; a lost message is resent.
   void poll(bool playing);
   int heldCount() const { return stack_.count(); }
+  bool isHeldSlot(int n) const { return n >= 0 && n < mt::kPerfButtons && held_[n] >= 0; }
   const mt::PerfStack& stack() const { return stack_; }  // the held effects and depths (PerfVis)
   // "PERF RPT FLT" (held shorts in press order) into out, as many as fit; "" when off and no pad
   // holds an effect. Its length.

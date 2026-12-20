@@ -67,7 +67,9 @@ static_assert(sizeof(mt::Instrument) == 816, "Instrument changed: update snapsho
 // 520492: Pattern::name (PNAM chunk); snapshot copies each whole Pattern.
 // compAttack used existing padding; FMPA adds 8 bytes per instrument (520748 total); copied explicitly.
 // 526892: 96 extra uint16 markers per instrument, no new snapshot field.
-static_assert(sizeof(mt::Project) == 528172, "Project changed: update snapshot() and project_io");
+// 528172 (Clang / GCC 12+ reusing SynthModel base tail padding) or 528176 (GCC 11 without tail-padding reuse).
+static_assert(sizeof(mt::Project) == 528172 || sizeof(mt::Project) == 528176,
+              "Project changed: update snapshot() and project_io");
 
 // Pattern by pattern, so the engine never waits for a whole-project copy.
 void snapshot(const mt::Project& live, mt::Project& out) {

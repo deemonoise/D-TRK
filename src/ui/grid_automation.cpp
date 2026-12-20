@@ -267,6 +267,10 @@ void GridScreen::drawAutomation(LGFX_Sprite &s, int y, int h) {
     s.drawString(buf, x + 2, base + 4);
   }
   s.setTextColor(kDim);
+#ifdef DTRK_BRICK
+  s.drawString("L/R:STEP  U/D:PAR  A+U/D:VAL  X:MENU", 8, y + h - 18);
+#else
   s.drawString("SHIFT: PARAM  A+TURN: VALUE  HOLD: MENU", 8, y + h - 18);
+#endif
 }
 } // namespace ui

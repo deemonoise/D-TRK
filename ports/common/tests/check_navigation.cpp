@@ -5,6 +5,7 @@
 #include "hw/sdcard.h"
 #include "link/bank_client.h"
 #include "sample_set.h"
+#include "scene.h"
 #include "storage/presets.h"
 #include "storage/remote_fs.h"
 #include "synth_syn_calibration.h"
@@ -16,7 +17,10 @@
 #include "ui/param_list.h"
 #include "ui/preset_browser.h"
 #include "ui/sample_editor.h"
+#include "ui/track_screen.h"
 #include "ui/wt_draw.h"
+#include "deck_panel.h"
+#include "ui_brick_controls.h"
 #include "ui_controls.h"
 #include "wav.h"
 
@@ -518,6 +522,284 @@ void messiaenScales() {
     require(mt::moveDegrees(72, -m.degrees, 0, m.type) == 60, "Messiaen octave step down");
   }
 }
+
+void brickScenesAndPerf() {
+  using B = brick::Button;
+  auto project = std::make_unique<mt::Project>();
+  project->reset();
+  // Ensure tracks 0..15 are INT and PERF slots + XY axes have real effects assigned.
+  for (int t = 0; t < mt::kTracks; ++t) project->tracks[t].out = mt::TrackOut::Int;
+  project->perfMap[0] = static_cast<uint8_t>(mt::PerfFx::Repeat);
+  project->perfMap[1] = static_cast<uint8_t>(mt::PerfFx::Filter);
+  project->perfMap[4] = static_cast<uint8_t>(mt::PerfFx::Crush);
+  project->perfXy[0] = static_cast<uint8_t>(mt::PerfFx::Filter);
+  project->perfXy[1] = static_cast<uint8_t>(mt::PerfFx::Crush);
+  project->perfDefaultDepths();
+
+  LGFX lcd;
+  require(lcd.begin(false, true), "headless lcd for brickScenesAndPerf");
+  engine::begin(project.get());
+  auto app = std::make_unique<ui::App>();
+  app->begin(&lcd, project.get());
+  brick::Controls ctl(*app, lcd);
+  auto tap = [&](B b) {
+    ctl.press(b, true);
+    ctl.press(b, false);
+  };
+
+  // --- MIX -> SCENES ---
+  app->setTab(ui::Tab::Mix);
+  require(app->brickMixer() != nullptr, "MIX tab opens mixer");
+  // Open MIX menu (X), move down to Scenes... (index 3 when PERF is off: Track controls, PERF pad, PERF XY, Scenes).
+  tap(B::X);
+  require(app->menu().isOpen(), "MIX X menu opened");
+  for (int i = 0; i < 3; ++i) tap(B::Down);
+  tap(B::A);
+  require(app->brickScene() != nullptr, "Scenes opened from MIX menu");
+  require(!app->brickScene()->brickSceneMaster() && app->curTrack() == 0, "SCENES starts on TRK1");
+
+  // Edit TRK1 VOL in the edited scene (sceneB = 1 by default), then unset with Y.
+  const int edScn = project->sceneB;
+  tap(B::Up);
+  require(mt::sceneTrkIsSet(project->scenes[edScn], 0, mt::kScnVol), "SCENES Up sets TRK1 lock");
+  tap(B::Y);
+  require(!mt::sceneTrkIsSet(project->scenes[edScn], 0, mt::kScnVol), "SCENES Y unsets TRK1 lock");
+
+  // Move Right 8 times from TRK1 (0..7) -> lands on MASTER column.
+  for (int i = 0; i < 8; ++i) tap(B::Right);
+  require(app->brickScene()->brickSceneMaster(), "SCENES Right past TRK8 focuses MASTER");
+  tap(B::Up);
+  require(mt::sceneMstIsSet(project->scenes[edScn], 0), "SCENES Up on MASTER sets master lock");
+  tap(B::Y);
+  require(!mt::sceneMstIsSet(project->scenes[edScn], 0), "SCENES Y on MASTER unsets master lock");
+
+  // One more Right wraps from MASTER to TRK9 (index 8).
+  tap(B::Right);
+  require(!app->brickScene()->brickSceneMaster() && app->curTrack() == 8, "SCENES Right from MASTER moves to TRK9");
+  // R2 switches track param (VOL -> PAN); Up sets PAN lock on TRK9.
+  tap(B::R2);
+  tap(B::Up);
+  require(mt::sceneTrkIsSet(project->scenes[edScn], 8, mt::kScnPan), "SCENES R2 switches to PAN and Up sets lock");
+  // B exits SCENES back to MIX.
+  tap(B::B);
+  require(app->brickScene() == nullptr && app->brickMixer() != nullptr, "SCENES B exits back to MIX");
+
+  // --- PERF PAD (8-pad) & XY PAD ---
+  engine::postWait(engine::Cmd::StartStop);
+  app->tick();
+  require(app->status().playing, "transport playing for PERF test");
+
+  app->openBrickPerfPad();
+  require(app->brickPerfPadActive() && app->perf().on(), "PERF pad opened and PERF enabled");
+
+  // Hold A -> Pad 1 (Repeat) active; Right moves crossfader while holding A; release A -> Pad 1 off.
+  ctl.press(B::A, true);
+  require(app->perf().isHeldSlot(0) && app->perf().heldCount() == 1, "PERF pad A holds slot 0");
+  const uint8_t xf0 = project->xfade;
+  tap(B::Right);
+  require(project->xfade > xf0, "PERF pad Right moves crossfader while holding FX");
+  ctl.press(B::A, false);
+  require(!app->perf().isHeldSlot(0) && app->perf().heldCount() == 0, "PERF pad releasing A ends slot 0");
+
+  // Select + B latches Pad 2 (Filter); releasing B keeps it held; next B tap unlatches it.
+  ctl.press(B::Select, true);
+  ctl.press(B::B, true);
+  ctl.press(B::B, false);
+  ctl.press(B::Select, false);
+  require(app->perf().isHeldSlot(1) && app->perf().heldCount() == 1, "PERF pad Select+B latches slot 1");
+  tap(B::B);
+  require(!app->perf().isHeldSlot(1) && app->perf().heldCount() == 0, "PERF pad B tap unlatches slot 1");
+
+  // L2 switches to Bank 5-8 -> A holds slot 4 (Crush).
+  tap(B::L2);
+  ctl.press(B::A, true);
+  require(app->perf().isHeldSlot(4), "PERF pad L2 switches bank to 5-8 so A holds slot 4");
+  ctl.press(B::A, false);
+  require(!app->perf().isHeldSlot(4), "PERF pad releasing A ends slot 4");
+
+  // R2 switches to XY Pad -> hold A + sweep D-pad activates XY axes; Y latches XY; B exits cleanly.
+  tap(B::R2);
+  require(app->brickXyPadActive() && !app->brickPerfPadActive(), "PERF pad R2 switches to XY pad");
+  ctl.press(B::A, true);
+  tap(B::Right);
+  tap(B::Up);
+  require(app->perf().heldCount() > 0, "XY pad A hold activates axis effects");
+  ctl.press(B::A, false);
+  require(app->perf().heldCount() == 0, "XY pad A release ends axis effects");
+  tap(B::Y);
+  require(app->perf().heldCount() > 0, "XY pad Y latches axis effects");
+  tap(B::B);
+  require(!app->brickXyPadActive() && app->perf().heldCount() == 0 && !app->perf().on(),
+          "XY pad B exits, releases effects and turns PERF off");
+
+  // Reopen PERF pad via MIX menu and verify Select + L2 also exits and turns PERF off.
+  tap(B::X);
+  tap(B::Down);
+  tap(B::A);
+  require(app->brickPerfPadActive() && app->perf().on(), "PERF pad reopened");
+  ctl.press(B::Select, true);
+  tap(B::L2);
+  ctl.press(B::Select, false);
+  require(!app->brickPerfPadActive() && !app->perf().on(), "PERF pad Select+L2 exits and turns PERF off");
+
+  engine::postWait(engine::Cmd::Stop);
+  app->tick();
+}
+
+void brickStepsAndSong() {
+  using B = brick::Button;
+  auto project = std::make_unique<mt::Project>();
+  project->reset();
+  project->tracks[0].gateMask = 0x0001u;  // only step 0 on
+  LGFX lcd;
+  require(lcd.begin(false, true), "headless lcd for brickStepsAndSong");
+  engine::begin(project.get());
+  auto app = std::make_unique<ui::App>();
+  app->begin(&lcd, project.get());
+  brick::Controls ctl(*app, lcd);
+  auto tap = [&](B b) {
+    ctl.press(b, true);
+    ctl.press(b, false);
+  };
+
+  // --- TRACK -> INS -> Steps ---
+  app->setTab(ui::Tab::Track);
+  tap(B::R2);  // INS page
+  for (int i = 0; i < 6; ++i) tap(B::Down);  // select Steps row (index 6)
+  tap(B::A);                                 // enter Steps edit
+  // Right moves cursor from 0 -> 1 without rotating the mask.
+  tap(B::Right);
+  require(project->tracks[0].gateMask == 0x0001u, "Steps Right moves cursor, does not rotate mask");
+  // Up turns step 1 ON; Down turns step 1 OFF.
+  tap(B::Up);
+  require(project->tracks[0].gateMask == 0x0003u, "Steps Up sets current step ON");
+  tap(B::Down);
+  require(project->tracks[0].gateMask == 0x0001u, "Steps Down sets current step OFF");
+  // Select + Right rotates the mask by +1 (bit 0 -> bit 1).
+  ctl.press(B::Select, true);
+  tap(B::Right);
+  ctl.press(B::Select, false);
+  require(project->tracks[0].gateMask == 0x0002u, "Steps Select+Right rotates mask");
+  tap(B::B);
+
+  // --- SONG PAT / FOL Up/Down edit direction ---
+  app->setTab(ui::Tab::Song);
+  tap(B::A);  // append slot 0 with pattern 0
+  require(project->songLen == 1 && project->song[0] == 0, "SONG slot 0 created");
+  tap(B::A);  // enter PAT edit
+  tap(B::Up);
+  require(project->song[0] == 1, "SONG PAT edit Up increments pattern");
+  tap(B::Down);
+  require(project->song[0] == 0, "SONG PAT edit Down decrements pattern");
+  tap(B::B);
+
+  // --- GRID Y-edit note axes: Left/Right = scale degree, Up/Down = octave ---
+  app->setTab(ui::Tab::Grid);
+  project->patterns[0].steps[0][0].note = 60;  // C4
+  tap(B::Y);                                   // enter cell edit
+  tap(B::Right);
+  require(project->patterns[0].steps[0][0].note > 60 && project->patterns[0].steps[0][0].note < 72,
+          "GRID Y-edit Right steps up by scale degree");
+  tap(B::Left);
+  require(project->patterns[0].steps[0][0].note == 60, "GRID Y-edit Left steps back down by scale degree");
+  tap(B::Up);
+  require(project->patterns[0].steps[0][0].note == 72, "GRID Y-edit Up steps up an octave");
+  tap(B::Down);
+  require(project->patterns[0].steps[0][0].note == 60, "GRID Y-edit Down steps down an octave");
+  tap(B::B);
+
+  // --- GRID Y-edit KIT (drum) axes: Left/Right = move lane, Up/Down = toggle lane ---
+  mt::instrSetType(project->instruments[0], mt::InstrType::Kit);
+  project->patterns[0].steps[0][0] = mt::Step{};
+  mt::setLaneMask(project->patterns[0].steps[0][0], 0);
+  tap(B::Y);
+  tap(B::Right);  // move lane 0 -> 1 without toggling
+  require(mt::laneMask(project->patterns[0].steps[0][0]) == 0, "GRID KIT Y-edit Right moves lane without toggling");
+  tap(B::Up);     // toggle lane 1 ON
+  require(mt::laneMask(project->patterns[0].steps[0][0]) == (1u << 1), "GRID KIT Y-edit Up toggles lane 1 ON");
+  tap(B::Down);   // toggle lane 1 OFF
+  require(mt::laneMask(project->patterns[0].steps[0][0]) == 0, "GRID KIT Y-edit Down toggles lane 1 OFF");
+  tap(B::B);
+}
+
+void deckPanelTest() {
+  auto project = std::make_unique<mt::Project>();
+  project->reset();
+  for (int t = 0; t < mt::kTracks; ++t) project->tracks[t].out = mt::TrackOut::Int;
+  project->perfMap[0] = static_cast<uint8_t>(mt::PerfFx::Repeat);
+  project->perfMap[1] = static_cast<uint8_t>(mt::PerfFx::Filter);
+  project->perfXy[0] = static_cast<uint8_t>(mt::PerfFx::Filter);
+  project->perfXy[1] = static_cast<uint8_t>(mt::PerfFx::Crush);
+  project->perfDefaultDepths();
+
+  LGFX lcd;
+  require(lcd.begin(false, true, true), "headless deck canvas");
+  require(lcd.deckCanvas() && lcd.deckPanels(), "deck canvas starts with panels visible");
+  int tx = 0, ty = 0;
+  require(lcd.mapToTracker(480, 320, tx, ty) && tx == 240 && ty == 160, "2x tracker touch mapping");
+  require(!lcd.mapToTracker(1000, 100, tx, ty), "right panel outside tracker rect");
+
+  engine::begin(project.get());
+  auto app = std::make_unique<ui::App>();
+  app->begin(&lcd, project.get());
+  brick::DeckPanel deck(*app, lcd);
+
+  // Start playback via PLAY button (970..1116, 10..68).
+  require(deck.pointerDown(1, 1020, 35), "Deck PLAY button claimed");
+  deck.pointerUp(1, 1020, 35);
+  app->tick();
+  require(app->status().playing, "Deck PLAY starts playback");
+
+  // Multitouch PERF pads 0 and 1 simultaneously from GRID (PERF off!).
+  require(!app->perf().on(), "PERF mode stays off while deck pads work");
+  require(deck.pointerDown(10, 40, 720), "Deck PERF pad 0 down");
+  require(deck.pointerDown(11, 160, 720), "Deck PERF pad 1 down simultaneously");
+  require(app->perf().isHeldPad(0) && app->perf().isHeldPad(1) && app->perf().heldCount() == 2,
+          "Deck multitouch holds 2 PERF pads simultaneously");
+  deck.pointerUp(10, 40, 720);
+  require(!app->perf().isHeldPad(0) && app->perf().isHeldPad(1), "Releasing finger 10 keeps finger 11 held");
+  deck.pointerUp(11, 160, 720);
+  require(app->perf().heldCount() == 0, "Releasing both fingers ends PERF pads");
+
+  // Scene crossfader drag (x: 970..1270, y: 260..322).
+  require(deck.pointerDown(2, 1256, 290), "Deck crossfader down");
+  deck.pointerUp(2, 1256, 290);
+  require(project->xfade == 127, "Deck crossfader drags to 127");
+
+  // Side XY pad touch & release.
+  require(deck.pointerDown(3, 1100, 550), "Deck XY pad down");
+  require(app->perf().xyActive() && app->perf().heldCount() > 0, "Deck XY pad activates FX from GRID");
+  deck.pointerUp(3, 1100, 550);
+  require(!app->perf().xyActive() && app->perf().heldCount() == 0, "Deck XY pad up releases FX");
+
+  // Switch right module to KNOBS (1124..1270, 338..376) and drag CUT fader (knob 0) near top.
+  require(deck.pointerDown(4, 1180, 355), "Deck KNOBS tab");
+  deck.pointerUp(4, 355, 355);
+  require(deck.rightMode() == brick::DeckPanel::RightMode::Knobs, "Switched to KNOBS");
+  project->instruments[0].cutoff = 10;
+  require(deck.pointerDown(5, 1000, 435), "Deck CUT slider drag");
+  deck.pointerUp(5, 1000, 435);
+  require(project->instruments[0].cutoff >= 120, "Deck CUT slider updates instrument cutoff");
+
+  // Switch bottom bar to MUTE (114..212, 646..680) and mute track 0.
+  require(deck.pointerDown(6, 150, 660), "Deck MUTE tab");
+  deck.pointerUp(6, 150, 660);
+  require(deck.pointerDown(7, 40, 720), "Deck MUTE pad 0");
+  deck.pointerUp(7, 40, 720);
+  require(project->tracks[0].mute, "Deck MUTE pad toggles track 0 mute");
+
+  // Toggle FULL mode (1124..1270, 142..200) and return via right-bar DECK pill (1242..1278, 310..490).
+  require(deck.pointerDown(8, 1180, 170), "Deck FULL button");
+  deck.pointerUp(8, 1180, 170);
+  require(!lcd.deckPanels(), "FULL hides panels");
+  require(lcd.mapToTracker(640, 400, tx, ty) && tx == 240 && ty == 160, "FULL 1200x800 touch mapping");
+  require(deck.pointerDown(9, 1260, 400), "Right-bar DECK return pill");
+  deck.pointerUp(9, 1260, 400);
+  require(lcd.deckPanels(), "DECK pill restores panels");
+
+  engine::postWait(engine::Cmd::Stop);
+  app->tick();
+}
 }  // namespace
 
 int main() {
@@ -538,8 +820,11 @@ int main() {
     sampleEditorNav();
     envAttackStep();
     messiaenScales();
+    brickScenesAndPerf();
+    brickStepsAndSong();
+    deckPanelTest();
     std::filesystem::remove_all(dir);
-    std::puts("Spatial keyboard, caret editing, BANK tiles, Piano Roll/Automation/WtDraw/SampleEditor/ENV D-pad and PresetBrowser header buttons OK");
+    std::puts("Spatial keyboard, caret editing, BANK tiles, Piano Roll/Automation/WtDraw/SampleEditor/ENV/SCENES/PERF/Steps/Song/DeckPanel D-pad and PresetBrowser header buttons OK");
     return 0;
   } catch (const std::exception& error) {
     std::filesystem::remove_all(dir);

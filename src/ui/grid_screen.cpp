@@ -536,8 +536,8 @@ void GridScreen::rollTouch(const TouchEvent& ev) {
 }
 
 void GridScreen::editTurn(const hw::InputEvent& ev) {
-  const int delta = curField_ == kNote ? ev.delta : hw::editDirection(ev);
-  const bool shift = curField_ == kNote ? ev.shift : hw::coarseEdit(ev);
+  const int delta = hw::editDirection(ev);
+  const bool shift = hw::coarseEdit(ev);
   const int tr = track();
   mt::Step st = pat().steps[tr][cur()];
   const mt::Project& p = app_.project();
@@ -950,7 +950,9 @@ void GridScreen::openMenu() {
     {selOn_ ? "Edit selection..." : "Edit step...", kEditTools},
     {selOn_ ? "Process selection..." : "Process track...", kProcessMenu},
     {"Track...", kTrackMenu},
+#ifndef DTRK_BRICK
     {perf() ? "PERF: ON" : "PERF: OFF", kPerf},
+#endif
     {"Recording setup...", kRecordingSetup},
     {"Resample...", kResampleMenu},
     {"Grid settings...", kGridSettings},
@@ -1220,7 +1222,11 @@ void GridScreen::onMenu(int id) {
       selOn_ = true;
       selT0_ = selT1_ = tr;
       selS0_ = selS1_ = step;
+#ifdef DTRK_BRICK
+      app_.toast("SELECT: ARROWS TO EXTEND");
+#else
       app_.toast("SELECT: TURN TO EXTEND");
+#endif
       break;
     case kEditTools: openEditTools(menuCtx_.editScope()); break;
     case kProcessMenu: openProcessMenu(); break;

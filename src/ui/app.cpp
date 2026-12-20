@@ -103,7 +103,7 @@ void App::begin(LGFX* lcd, mt::Project* p) {
 
 #ifdef DTRK_BRICK
 bool App::brickOverlayActive() {
-  return menu_.isOpen() || bpmEdit_ || rec_.isOpen() || versionBarrier() || xyMode();
+  return menu_.isOpen() || bpmEdit_ || rec_.isOpen() || versionBarrier() || xyMode() || brickPerfPad_;
 }
 
 bool App::cycleBrickTab(int delta) {
@@ -143,6 +143,367 @@ TrackScreen* App::brickMixer() {
   return tab_ == Tab::Mix && !brickOverlayActive() && track_.brickMixerActive() ? &track_ : nullptr;
 }
 
+TrackScreen* App::brickScene() {
+  return tab_ == Tab::Mix && !brickOverlayActive() && track_.brickSceneActive() ? &track_ : nullptr;
+}
+
+bool App::brickPerfPadActive() {
+  return brickPerfPad_ && perfTab(tab_) && !menu_.isOpen() && !bpmEdit_ && !rec_.isOpen() && !versionBarrier();
+}
+
+bool App::brickXyPadActive() {
+  return xyMode() && !menu_.isOpen() && !bpmEdit_ && !rec_.isOpen() && !versionBarrier();
+}
+
+void App::syncBrickPerfState() {
+  if (perf_.heldCount() == 0) {
+    brickPerfLatch_ = 0;
+    for (int8_t& b : brickPerfBtnPad_) b = -1;
+    if (brickXyDown_ || brickXyLatch_) {
+      brickXyDown_ = false;
+      brickXyLatch_ = false;
+      xyPad_.lift();
+    }
+  }
+}
+
+void App::openBrickPerfPad() {
+  if (!perfTab(tab_)) setTab(Tab::Mix);
+  if (!perf_.on()) perf_.setOn(true);
+  perf_.setXy(false);
+  xyPad_.clear();
+  brickXyDown_ = false;
+  brickXyLatch_ = false;
+  brickPerfPad_ = true;
+  brickPerfLatch_ = 0;
+  for (int8_t& b : brickPerfBtnPad_) b = -1;
+  dirty_ = true;
+}
+
+void App::openBrickXyPad() {
+  if (!perfTab(tab_)) setTab(Tab::Mix);
+  if (!perf_.on()) perf_.setOn(true);
+  if (brickPerfPad_) {
+    perf_.buttonsOff();
+    brickPerfPad_ = false;
+    brickPerfLatch_ = 0;
+    for (int8_t& b : brickPerfBtnPad_) b = -1;
+  }
+  perf_.setXy(true);
+  xyPad_.clear();
+  brickXyDown_ = false;
+  brickXyLatch_ = false;
+  if (perf_.xyAxis(0) == mt::PerfFx::None && perf_.xyAxis(1) == mt::PerfFx::None)
+    toast("XY: NO EFFECTS (PROJ > PERF)");
+  dirty_ = true;
+}
+
+void App::closeBrickPerfOverlay() {
+  const bool wasOpen = brickPerfPad_ || perf_.xy();
+  if (!wasOpen) return;
+  perf_.setOn(false);
+  xyPad_.clear();
+  brickPerfPad_ = false;
+  brickPerfLatch_ = 0;
+  for (int8_t& b : brickPerfBtnPad_) b = -1;
+  brickXyDown_ = false;
+  brickXyLatch_ = false;
+  dirty_ = true;
+}
+
+void App::brickPerfButton(int btnIdx, bool down, bool shift) {
+  if (!brickPerfPadActive() || btnIdx < 0 || btnIdx >= 4) return;
+  if (down) {
+    const int pad = (brickPerfBank2_ ? 4 : 0) + btnIdx;
+    if (!status_.playing) {
+      toast("PERF: PRESS START");
+      return;
+    }
+    const uint8_t bit = static_cast<uint8_t>(1u << pad);
+    if (brickPerfLatch_ & bit) {
+      brickPerfLatch_ &= static_cast<uint8_t>(~bit);
+      perf_.release(pad);
+      dirty_ = true;
+      return;
+    }
+    if (shift) {
+      if (perf_.press(pad)) brickPerfLatch_ |= bit;
+    } else {
+      if (perf_.press(pad)) brickPerfBtnPad_[btnIdx] = static_cast<int8_t>(pad);
+    }
+    dirty_ = true;
+    return;
+  }
+  const int pad = brickPerfBtnPad_[btnIdx];
+  brickPerfBtnPad_[btnIdx] = -1;
+  if (pad >= 0 && !(brickPerfLatch_ & (1u << pad))) {
+    perf_.release(pad);
+    dirty_ = true;
+  }
+}
+
+void App::brickPerfArrow(bool horizontal, int delta, bool coarse) {
+  if (!brickPerfPadActive() || delta == 0) return;
+  if (horizontal) {
+    int v = p_->xfade + delta * (coarse ? 8 : 1);
+    if (v < 0) v = 0;
+    else if (v > 127) v = 127;
+    if (v != p_->xfade) {
+      engine::lockProject();
+      p_->xfade = static_cast<uint8_t>(v);
+      engine::unlockProject();
+      markDirty();
+    }
+    char msg[32];
+    snprintf(msg, sizeof(msg), "XFADE %d A%d>B%d", v, p_->sceneA + 1, p_->sceneB + 1);
+    toast(msg);
+  } else {
+    perf_.turn(delta, coarse);
+  }
+  dirty_ = true;
+}
+
+void App::brickPerfBank(bool shift) {
+  if (!brickPerfPadActive()) return;
+  if (shift) {
+    closeBrickPerfOverlay();
+    return;
+  }
+  brickPerfBank2_ = !brickPerfBank2_;
+  toast(brickPerfBank2_ ? "PERF PADS 5-8" : "PERF PADS 1-4");
+  dirty_ = true;
+}
+
+void App::brickPerfSecondary(bool shift) {
+  if (!brickPerfPadActive()) return;
+  if (shift) {
+    perf_.buttonsOff();
+    brickPerfLatch_ = 0;
+    for (int8_t& b : brickPerfBtnPad_) b = -1;
+    toast("PERF CLEAR");
+    dirty_ = true;
+    return;
+  }
+  openBrickXyPad();
+}
+
+void App::brickPerfReleaseButtons() {
+  for (int i = 0; i < 4; ++i) {
+    const int pad = brickPerfBtnPad_[i];
+    brickPerfBtnPad_[i] = -1;
+    if (pad >= 0 && !(brickPerfLatch_ & (1u << pad))) perf_.release(pad);
+  }
+  if (brickXyDown_ && !brickXyLatch_) {
+    brickXyDown_ = false;
+    perf_.xyUp();
+    xyPad_.lift();
+  }
+  dirty_ = true;
+}
+
+void App::brickXyMove(int dx, int dy, bool fine) {
+  if (!brickXyPadActive()) return;
+  const int step = fine ? 4 : 12;
+  int nx = brickXyX_ + dx * step;
+  int ny = brickXyY_ + dy * step;
+  if (nx < 0) nx = 0;
+  else if (nx >= kScreenW) nx = kScreenW - 1;
+  if (ny < 0) ny = 0;
+  else if (ny >= kAreaH) ny = kAreaH - 1;
+  brickXyX_ = static_cast<int16_t>(nx);
+  brickXyY_ = static_cast<int16_t>(ny);
+  if (brickXyDown_ || brickXyLatch_) {
+    xyPad_.touch(brickXyX_, brickXyY_, millis());
+    perf_.xyMove(brickXyX_, brickXyY_, kScreenW, kAreaH);
+  }
+  dirty_ = true;
+}
+
+void App::brickXyHold(bool down) {
+  if (!brickXyPadActive()) return;
+  if (down) {
+    if (brickXyLatch_) {
+      brickXyLatch_ = false;
+      brickXyDown_ = false;
+      perf_.xyUp();
+      xyPad_.lift();
+      dirty_ = true;
+      return;
+    }
+    brickXyDown_ = true;
+    xyPad_.touch(brickXyX_, brickXyY_, millis());
+    if (!perf_.xyDown(brickXyX_, brickXyY_, kScreenW, kAreaH)) {
+      brickXyDown_ = false;
+      xyPad_.lift();
+      toast("XY: PRESS START");
+    }
+    dirty_ = true;
+    return;
+  }
+  if (brickXyDown_ && !brickXyLatch_) {
+    brickXyDown_ = false;
+    perf_.xyUp();
+    xyPad_.lift();
+    dirty_ = true;
+  }
+}
+
+void App::brickXyToggleLatch() {
+  if (!brickXyPadActive()) return;
+  if (brickXyLatch_) {
+    brickXyLatch_ = false;
+    brickXyDown_ = false;
+    perf_.xyUp();
+    xyPad_.lift();
+  } else {
+    xyPad_.touch(brickXyX_, brickXyY_, millis());
+    if (perf_.xyDown(brickXyX_, brickXyY_, kScreenW, kAreaH)) {
+      brickXyLatch_ = true;
+    } else {
+      xyPad_.lift();
+      toast("XY: PRESS START");
+    }
+  }
+  dirty_ = true;
+}
+
+void App::deckTransport() {
+  transport();
+  dirty_ = true;
+}
+
+void App::deckRecord(bool motionOnly) {
+  recordShortcut(motionOnly);
+  dirty_ = true;
+}
+
+void App::deckFill(bool down) {
+  if (down == deckFillHeld_) return;
+  deckFillHeld_ = down;
+  if (down) engine::post(engine::Cmd::Fill, 1);
+  else engine::postWait(engine::Cmd::Fill, 0);
+  dirty_ = true;
+}
+
+void App::deckUndo() {
+  if (tab_ == Tab::Song) {
+    song_.undo();
+  } else {
+    const bool ok = doUndo();
+    toast(ok ? "UNDO" : "NOTHING TO UNDO");
+  }
+  dirty_ = true;
+}
+
+void App::deckNoteOn(int note, uint8_t vel) {
+  padNoteOn(note, vel, 0);
+  dirty_ = true;
+}
+
+void App::deckNoteOff(int note) {
+  padNoteOff(note, 0);
+  dirty_ = true;
+}
+
+void App::deckToggleMute(int track) {
+  toggleMute(track);
+  dirty_ = true;
+}
+
+void App::deckToggleSolo(int track) {
+  if (track < 0 || track >= mt::kTracks) return;
+  mt::TrackCfg& t = p_->tracks[track];
+  engine::lockProject();
+  t.solo = !t.solo;
+  engine::unlockProject();
+  markDirty();
+  char msg[16];
+  snprintf(msg, sizeof(msg), "TRACK %d %s", track + 1, t.solo ? "SOLO" : "UNSOLO");
+  toast(msg);
+  dirty_ = true;
+}
+
+void App::deckAllOff() {
+  deckFill(false);
+  padsAllOff();
+  perf_.deckXyUp();
+  dirty_ = true;
+}
+
+void App::drawBrickPerfPad(LGFX_Sprite& s, int y0, int h) {
+  s.fillRect(0, y0, kScreenW, h, kBg);
+  // Header: bank indicator + live crossfader bar.
+  char hdr[40];
+  snprintf(hdr, sizeof(hdr), "PERF PAD  %s", brickPerfBank2_ ? "[5-8]" : "[1-4]");
+  s.setTextColor(kYellow);
+  s.drawString(hdr, 6, y0 + 4);
+  if (!status_.playing) {
+    s.setTextColor(kRed);
+    s.drawString("PRESS START", 150, y0 + 4);
+  }
+  char xf[24];
+  snprintf(xf, sizeof(xf), "A%d X%-3u B%d", p_->sceneA + 1, p_->xfade, p_->sceneB + 1);
+  s.setTextColor(kCursor);
+  s.drawString(xf, kScreenW - static_cast<int>(strlen(xf)) * kCharW - 6, y0 + 4);
+
+  // 2x4 grid of 8 punch-in performance pads.
+  static constexpr int kCols = 4, kGapX = 6, kGapY = 8;
+  static constexpr int kPadW = (kScreenW - 6 - (kCols - 1) * kGapX) / kCols;  // 114 px
+  static constexpr int kPadH = 98;
+  const int gridY = y0 + 26;
+  static const char kBtns[4] = {'A', 'B', 'X', 'Y'};
+  for (int i = 0; i < mt::kPerfButtons; ++i) {
+    const int row = i / kCols, col = i % kCols;
+    const int px = 3 + col * (kPadW + kGapX);
+    const int py = gridY + row * (kPadH + kGapY);
+    const bool inBank = (row == (brickPerfBank2_ ? 1 : 0));
+    const bool held = perf_.isHeldSlot(i);
+    const bool latched = (brickPerfLatch_ & (1u << i)) != 0;
+    const uint8_t raw = p_->perfMap[i];
+    const bool assigned = raw > 0 && raw < static_cast<uint8_t>(mt::PerfFx::Count);
+    const mt::PerfFx fx = assigned ? static_cast<mt::PerfFx>(raw) : mt::PerfFx::None;
+
+    const uint16_t fill = held ? kYellow : (inBank ? kBeatBg : kBg);
+    const uint16_t border = latched ? kRed : (held ? kYellow : (inBank ? kCursor : kDim));
+    s.fillRect(px, py, kPadW, kPadH, fill);
+    s.drawRect(px, py, kPadW, kPadH, border);
+    if (held || latched) s.drawRect(px + 1, py + 1, kPadW - 2, kPadH - 2, border);
+
+    // Top-left key badge ([A]/[B]/[X]/[Y] for active bank, #1..#8 for the other bank).
+    char tag[8];
+    if (inBank) snprintf(tag, sizeof(tag), "[%c]", kBtns[col]);
+    else snprintf(tag, sizeof(tag), "#%d", i + 1);
+    s.setTextColor(held ? kBg : (inBank ? kCursor : kDim));
+    s.drawString(tag, px + 6, py + 6);
+
+    if (latched) {
+      s.setTextColor(held ? kRed : kRed);
+      s.drawString("LOCK", px + kPadW - 4 * kCharW - 6, py + 6);
+    }
+
+    // Center: effect name.
+    const char* name = assigned ? mt::perfName(fx) : "---";
+    const int nw = static_cast<int>(strlen(name)) * kCharW;
+    s.setTextColor(held ? kBg : (assigned ? (inBank ? kText : kDim) : kDim));
+    s.drawString(name, px + (kPadW - nw) / 2, py + 38);
+
+    // Bottom: live depth if held, else configured start value.
+    if (assigned) {
+      char val[16];
+      const int depth = held ? perf_.stack().depth(fx) : mt::perfDepthNormalize(fx, p_->perfDepth[i]);
+      mt::perfValue(fx, depth, val, sizeof(val));
+      const int vw = static_cast<int>(strlen(val)) * kCharW;
+      s.setTextColor(held ? kBg : (inBank ? kYellow : kDim));
+      s.drawString(val, px + (kPadW - vw) / 2, py + 68);
+    }
+  }
+
+  // Footer control legend.
+  const char* foot = "A/B/X/Y:FX SEL:LATCH L2:BANK R2:XY SEL+L2:EXIT";
+  s.setTextColor(kDim);
+  s.drawString(foot, (kScreenW - static_cast<int>(strlen(foot)) * kCharW) / 2, y0 + h - kCharH - 4);
+}
+
 void App::requestQuit() {
   if (!projectDirty()) {
     quitConfirmed_ = true;
@@ -165,6 +526,14 @@ void App::setTab(Tab t) {
   }
   rawTouchScreen_ = nullptr;
   rawTouchXy_ = false;
+#ifdef DTRK_BRICK
+  if (brickPerfPad_ || perf_.xy()) perf_.setOn(false);
+  brickPerfPad_ = false;
+  brickPerfLatch_ = 0;
+  for (int8_t& b : brickPerfBtnPad_) b = -1;
+  brickXyDown_ = false;
+  brickXyLatch_ = false;
+#endif
   perf_.setXy(false);  // the pad belongs to the tab it was opened on
   xyPad_.clear();
   menu_.close();
@@ -636,6 +1005,9 @@ void App::projectReplaced() {
   engine::post(engine::Cmd::SongEdit, static_cast<uint16_t>(mt::SongOp::Edit));
   padsAllOff();    // the controller's notes belonged to the old tracks
   perf_.allOff();  // the loaded project does not inherit the held effects
+#ifdef DTRK_BRICK
+  closeBrickPerfOverlay();
+#endif
   rec_.detach();   // a SAMPLE take belonged to the old project (the board seals it); a SD take goes on
   for (Screen* sc : screens_)
     if (sc) sc->onProjectReplaced();
@@ -807,7 +1179,13 @@ void App::pollMidi() {
     if (!decided) midiAction(midi_.route(m, *padsMut(), *p_), m);
   }
   // Gone mid-press: the releases will never come.
+#ifdef DTRK_BRICK
+  const bool bleInNow = hw::ble::state(hw::ble::Slot::In) == hw::ble::State::Connected;
+  if (bleInWasConnected_ && !bleInNow && padsHeld()) padsAllOff();
+  bleInWasConnected_ = bleInNow;
+#else
   if (hw::ble::state(hw::ble::Slot::In) != hw::ble::State::Connected && padsHeld()) padsAllOff();
+#endif
 }
 
 void App::midiAction(const mt::Action& a, const mt::MidiMsg& m) {
@@ -837,7 +1215,11 @@ void App::midiAction(const mt::Action& a, const mt::MidiMsg& m) {
         knobLearn(m);
       } else {
         char msg[32];
+#ifdef DTRK_BRICK
+        snprintf(msg, sizeof(msg), "CC%u: SELECT+TURN TO LEARN", a.a);
+#else
         snprintf(msg, sizeof(msg), "CC%u: SHIFT+TURN TO LEARN", a.a);
+#endif
         knobNote(msg);
       }
       break;
@@ -1539,6 +1921,9 @@ void App::tick() {
   pollMotion();
   if (btMark() != btDrawn_) dirty_ = true;  // the status bar BT
   perf_.poll(status_.playing);
+#ifdef DTRK_BRICK
+  syncBrickPerfState();
+#endif
   rec_.poll();  // every tab: the board's keepalive and a take that ends on its own
   if (rec_.isOpen()) dirty_ = true;  // the meter
   const uint32_t recSec = rec_.sdTaking() ? rec_.frames() / mt::kRecRate + 1 : 0;
@@ -1697,8 +2082,15 @@ void App::draw() {
   spr_->setClipRect(0, kAreaY, kScreenW, kAreaH);
   const bool xy = xyMode();
   if (versionBarrier()) drawBarrier(kAreaY);
-  else if (xy) xyPad_.draw(*spr_, kAreaY, kAreaH, perf_, millis(), !perfVisible());
-  else screen()->draw(*spr_, kAreaY, kAreaH);
+#ifdef DTRK_BRICK
+  else if (brickPerfPad_) drawBrickPerfPad(*spr_, kAreaY, kAreaH);
+#endif
+  else if (xy) {
+    xyPad_.draw(*spr_, kAreaY, kAreaH, perf_, millis(), !perfVisible());
+#ifdef DTRK_BRICK
+    xyPad_.drawBrickHud(*spr_, kAreaY, brickXyX_, brickXyY_, brickXyLatch_);
+#endif
+  } else screen()->draw(*spr_, kAreaY, kAreaH);
   spr_->clearClipRect();
   drawTabs();
   menu_.draw(*spr_);

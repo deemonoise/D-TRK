@@ -1,6 +1,7 @@
 #include "xy_pad.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "perf_pad.h"
 #include "theme.h"
 
@@ -78,5 +79,21 @@ void XyPad::draw(LGFX_Sprite& s, int y0, int h, const PerfPad& perf, uint32_t no
   label("Y", fy, y0 + 4 + kCharH + 4);
   label("X", fx, y0 + h - kCharH - 4);
 }
+
+#ifdef DTRK_BRICK
+void XyPad::drawBrickHud(LGFX_Sprite& s, int y0, int x, int y, bool latched) const {
+  const int w = kScreenW;
+  if (!down_) {
+    s.drawFastVLine(x, y0 + y - 8, 17, kCursor);
+    s.drawFastHLine(x - 8, y0 + y, 17, kCursor);
+    s.drawRect(x - 3, y0 + y - 3, 7, 7, kCursor);
+  }
+  const char* hint = latched ? "LATCH  A/Y:OFF  R2:PADS  B:EXIT" : "A:HOLD  Y:LATCH  R2:PADS  B:EXIT";
+  const int tw = static_cast<int>(strlen(hint)) * kCharW;
+  s.fillRect(w - tw - 8, y0 + 2, tw + 8, kCharH + 4, kBg);
+  s.setTextColor(latched ? kYellow : kDim);
+  s.drawString(hint, w - tw - 4, y0 + 4);
+}
+#endif
 
 }  // namespace ui

@@ -58,7 +58,7 @@ void PerfPad::freeBuffer() {
 }
 
 void PerfPad::fitBuffer() {
-  if (!(on_ && attached_) && !padsHeld()) freeBuffer();
+  if (!(on_ && attached_) && !padsHeld() && !xyTouch_) freeBuffer();
 }
 
 bool PerfPad::press(int n) {
@@ -162,7 +162,35 @@ void PerfPad::xyUp() {
   xyTouch_ = false;
   releaseHolder(kXyHolder);
   releaseHolder(kXyHolder + 1);
+  fitBuffer();
 }
+
+#ifdef DTRK_BRICK
+bool PerfPad::deckXyDown(int x, int y, int w, int h) {
+  if (!app_.status().playing) {
+    fitBuffer();
+    app_.toast("XY: PRESS PLAY");
+    return false;
+  }
+  const mt::PerfFx fx = xyAxis(0), fy = xyAxis(1);
+  if (fx == mt::PerfFx::None && fy == mt::PerfFx::None) {
+    app_.toast("XY: NO EFFECTS (PROJ > PERF)");
+    return false;
+  }
+  takeBuffer();
+  xyTouch_ = true;
+  xyApply(x, y, w, h);
+  return true;
+}
+
+void PerfPad::deckXyMove(int x, int y, int w, int h) {
+  if (xyTouch_ && app_.status().playing) xyApply(x, y, w, h);
+}
+
+void PerfPad::deckXyUp() {
+  xyUp();
+}
+#endif
 
 // Y grows upwards. An axis effect a button already holds is joined: its depth follows the finger.
 void PerfPad::xyApply(int x, int y, int w, int h) {

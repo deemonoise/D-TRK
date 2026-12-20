@@ -476,7 +476,9 @@ void SongScreen::openMenu() {
       {"Delete", kDelete, valid},    {"Slot mutes <- live", kMutesLive, valid},
       {"Clear slot mutes", kMutesClear, valid}, {"Follow: NEXT", kFolReset, valid},
       {"Clear song", kClear, valid},
+#ifndef DTRK_BRICK
       {app_.perf().on() ? "Perf: ON" : "Perf: OFF", kPerf},
+#endif
       {view2_ ? "View: MUTES" : "View: TRN BPM", kView},
   };
   if (valid) snprintf(title, sizeof(title), "S%02d P%02u (%d/%d)", row_ + 1, app_.project().song[row_] + 1u,n,mt::kSongMax);
@@ -533,10 +535,10 @@ void SongScreen::onInput(const hw::InputEvent& ev) {
       touched();
       if (folField_ >= 0) {
         if (ev.shift) nextFolField(ev.delta);
-        else editFol(ev.delta);
+        else editFol(hw::editDirection(ev));
       } else if (valEdit_ >= 0) editVal(hw::editDirection(ev), hw::coarseEdit(ev));
       else if (ev.shift) stepCol(ev.delta);
-      else if (patEdit_) editPat(ev.delta);
+      else if (patEdit_) editPat(hw::editDirection(ev));
       else if (n > 0) setRow(row_ + ev.delta);
       break;
     case InputType::EncClick:

@@ -8,6 +8,18 @@
 #include <cstring>
 
 namespace brick {
+bool xboxFaceLayout() {
+  const char* env = SDL_getenv("DTRK_FACE_LAYOUT");
+  if (env && *env) {
+    if (std::strcmp(env, "xbox") == 0) return true;
+    if (std::strcmp(env, "nintendo") == 0) return false;
+  }
+#if defined(__x86_64__) || defined(_M_X64)
+  return true;
+#else
+  return false;
+#endif
+}
 namespace {
 using B = Button;
 
@@ -58,6 +70,7 @@ B keyboard(SDL_Keycode key) {
 }
 
 B controller(int key) {
+  const bool xbox = xboxFaceLayout();
   switch (key) {
     case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
       return B::Left;
@@ -68,13 +81,13 @@ B controller(int key) {
     case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
       return B::Down;
     case SDL_CONTROLLER_BUTTON_A:
-      return B::B;  // south
+      return xbox ? B::A : B::B;
     case SDL_CONTROLLER_BUTTON_B:
-      return B::A;  // east
+      return xbox ? B::B : B::A;
     case SDL_CONTROLLER_BUTTON_X:
-      return B::Y;  // west
+      return xbox ? B::X : B::Y;
     case SDL_CONTROLLER_BUTTON_Y:
-      return B::X;  // north
+      return xbox ? B::Y : B::X;
     case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
       return B::L1;
     case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
@@ -112,6 +125,8 @@ void drawCentered(LGFX_Sprite& s, const char* text, int boxX, int boxW, int y, i
 }  // namespace
 
 Input::Input(Controls& controls) : controls_(controls) {
+  const char* sd = SDL_getenv("DTRK_STEAM_DESKTOP");
+  steamDesktop_ = sd && std::strcmp(sd, "1") == 0;
   reloadMapping();
   gActiveCustomMap = &customMap_;
   controls_.app().enterBrickButtons = [this] { openButtonMenu(); };
@@ -205,7 +220,15 @@ void Input::close() {
   joystick_ = nullptr;
   id_ = -1;
   hats_.fill(0);
+  stickDir_.fill(0);
+  r2Touched_ = false;
   axisTracker_.reset();
+}
+
+bool Input::suppressDesktopMouse() const {
+  if (!steamDesktop_ || !controller_) return false;
+  if (r2Touched_) return true;
+  return r2LastMs_ != 0 && (SDL_GetTicks() - r2LastMs_) < 180;
 }
 
 void Input::openButtonMenu() {
@@ -527,7 +550,16 @@ bool Input::event(const SDL_Event& e) {
   switch (e.type) {
     case SDL_KEYDOWN:
     case SDL_KEYUP:
-      if (!e.key.repeat) controls_.press(keyboard(e.key.keysym.sym), e.type == SDL_KEYDOWN);
+      if (!e.key.repeat) {
+        if (steamDesktop_ && controller_) {
+          const SDL_Keycode sym = e.key.keysym.sym;
+          if (sym == SDLK_RETURN || sym == SDLK_TAB || sym == SDLK_LEFT || sym == SDLK_RIGHT ||
+              sym == SDLK_UP || sym == SDLK_DOWN) {
+            break;
+          }
+        }
+        controls_.press(keyboard(e.key.keysym.sym), e.type == SDL_KEYDOWN);
+      }
       break;
     case SDL_JOYDEVICEADDED:
       open(e.jdevice.which);
@@ -597,11 +629,35 @@ bool Input::event(const SDL_Event& e) {
         controls_.press(controller(e.cbutton.button), e.type == SDL_CONTROLLERBUTTONDOWN);
       break;
     case SDL_CONTROLLERAXISMOTION:
-      if (controller_ && !customMap_.active() && e.caxis.which == id_ &&
-          (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ||
-           e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT))
-        controls_.press(e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? B::L2 : B::R2,
-                        e.caxis.value > 16000);
+      if (controller_ && !customMap_.active() && e.caxis.which == id_) {
+        if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ||
+            e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
+          if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
+            const bool touched = e.caxis.value > 2000;
+            if (touched || r2Touched_) r2LastMs_ = SDL_GetTicks();
+            r2Touched_ = touched;
+          }
+          controls_.press(e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? B::L2 : B::R2,
+                          e.caxis.value > 16000);
+        } else if (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX ||
+                   e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
+          const int idx = e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX ? 0 : 1;
+          const B neg = idx == 0 ? B::Left : B::Up;
+          const B pos = idx == 0 ? B::Right : B::Down;
+          const int8_t prev = stickDir_[idx];
+          int8_t next = prev;
+          if (e.caxis.value > 18000) next = 1;
+          else if (e.caxis.value < -18000) next = -1;
+          else if (e.caxis.value > -12000 && e.caxis.value < 12000) next = 0;
+          if (next != prev) {
+            if (prev < 0) controls_.press(neg, false);
+            else if (prev > 0) controls_.press(pos, false);
+            if (next < 0) controls_.press(neg, true);
+            else if (next > 0) controls_.press(pos, true);
+            stickDir_[idx] = next;
+          }
+        }
+      }
       break;
     default:
       break;
@@ -639,9 +695,10 @@ bool inputPoll(InputEvent& out, TickType_t) {
           cancel = button == brick::Button::X || button == brick::Button::Start;
         }
       }
-      if (type == SDL_CONTROLLERBUTTONDOWN && !customActive)
-        cancel =
-            e.cbutton.button == SDL_CONTROLLER_BUTTON_Y || e.cbutton.button == SDL_CONTROLLER_BUTTON_START;
+      if (type == SDL_CONTROLLERBUTTONDOWN && !customActive) {
+        const auto cancelFace = brick::xboxFaceLayout() ? SDL_CONTROLLER_BUTTON_X : SDL_CONTROLLER_BUTTON_Y;
+        cancel = e.cbutton.button == cancelFace || e.cbutton.button == SDL_CONTROLLER_BUTTON_START;
+      }
       if (cancel) {
         out = {InputType::EncLong, 0, false};
         return true;

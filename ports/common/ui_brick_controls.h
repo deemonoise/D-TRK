@@ -56,6 +56,7 @@ class Input {
   void reloadMapping();
 
   bool remapping() const { return remapping_; }
+  bool suppressDesktopMouse() const;
   const ButtonMap& customMap() const { return customMap_; }
 
  private:
@@ -79,6 +80,10 @@ class Input {
   SDL_Joystick* joystick_ = nullptr;
   SDL_JoystickID id_ = -1;
   std::array<uint8_t, kMaxHats> hats_{};
+  std::array<int8_t, 2> stickDir_{};  // left analog stick mapped to D-pad (-1, 0, +1)
+  bool steamDesktop_ = false;
+  bool r2Touched_ = false;
+  uint32_t r2LastMs_ = 0;
   AxisTracker axisTracker_;
   ButtonMap customMap_;
 

@@ -294,8 +294,13 @@ InstScreen::InstScreen(App& app) : app_(app) {
                         }, [this, k, hyper] { return (k && hyper()) || inst().synPhaseMode == static_cast<uint8_t>(mt::SynPhaseMode::Free); },
                         {}, [] { return "INITIAL PHASE ONLY IN FREE MODE"; }};
   auto view = [this](char* o, int n) { snprintf(o, n, "%s", wave_.live() ? "LIVE" : "HOLD"); };
+#ifdef DTRK_BRICK
+  syn_[kOscView] = {"View", view, nullptr, {}, {}, [] { return "PRESS A TO TOGGLE HOLD / LIVE"; }};
+  syn_[kModView] = {"View", view, nullptr, {}, {}, [] { return "PRESS A TO TOGGLE HOLD / LIVE"; }};
+#else
   syn_[kOscView] = {"View", view, nullptr, {}, {}, [] { return "CLICK TO TOGGLE HOLD / LIVE"; }};
   syn_[kModView] = {"View", view, nullptr, {}, {}, [] { return "CLICK TO TOGGLE HOLD / LIVE"; }};
+#endif
   syn_[kSub] = {"Sub", [this](char* o, int n) { snprintf(o, n, "%u", inst().synSub); },
                 [this](int d) { inst().synSub = static_cast<uint8_t>(clampi(inst().synSub + d, 0, 127)); }};
   syn_[kSubWave] = {"Sub wave", [this](char* o, int n) {

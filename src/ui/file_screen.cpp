@@ -1130,9 +1130,15 @@ void FileScreen::initSystem() {
   sysParams_[kCpuProf] = {"CPU profile",
                           [this](char* o, int n) {
                             if (audio::profileRunning())
+#ifdef DTRK_BRICK
+                              snprintf(o, n, "RUNNING %lus, PRESS A", static_cast<unsigned long>(profSecDrawn_));
+                            else
+                              snprintf(o, n, "PRESS A TO START");
+#else
                               snprintf(o, n, "RUNNING %lus, CLICK", static_cast<unsigned long>(profSecDrawn_));
                             else
                               snprintf(o, n, "CLICK TO START");
+#endif
                           },
                           nullptr};
 #ifdef DTRK_BRICK
@@ -1145,7 +1151,7 @@ void FileScreen::initSystem() {
                           },
                           nullptr};
   sysParams_[kWifiRow] = {"Network file transfer...",nullptr,nullptr};
-  sysParams_[kUpdSynth] = {"App updates", [](char* o,int n){snprintf(o,n,"KNULLI PORTS");}, nullptr};
+  sysParams_[kUpdSynth] = {"App updates", [](char* o,int n){snprintf(o,n,"PORTMASTER / GITHUB");}, nullptr};
 #else
   sysParams_[kWifiRow] = {"Wi-Fi firmware...",nullptr,nullptr};
 #endif
@@ -1276,7 +1282,11 @@ void FileScreen::toggleProfile() {
       return;
     }
     profStartMs_ = millis();
+#ifdef DTRK_BRICK
+    app_.toast("PROFILE: PLAY, PRESS A AGAIN");
+#else
     app_.toast("PROFILE: PLAY, THEN CLICK AGAIN");
+#endif
     return;
   }
   audio::Profile pr;
