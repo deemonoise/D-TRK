@@ -8,9 +8,9 @@ Extract the archive anywhere (for example `~/Applications/D-TRK`) and run:
 
 ```bash
 ./d-trk.sh                # fullscreen (auto-enables Studio Deck on Steam Deck)
-./d-trk.sh --windowed     # 960x640 (or 1280x800 with --deck) resizable window
+./d-trk.sh --windowed     # 960x640 HD (or 1280x800 with --deck) resizable window
 ./d-trk.sh --deck         # force 1280x800 Studio Deck panels on any Linux PC
-./d-trk.sh --no-deck      # classic 480x320 scaled full-screen without side panels
+./d-trk.sh --no-deck      # classic 3:2 full-screen without side panels (still uses smooth 960x640 HD font; set DTRK_HD=0 for retro pixels)
 ```
 
 Only `libSDL2-2.0.so.0` is required at runtime (preinstalled on SteamOS; on Ubuntu/Debian: `sudo apt install libsdl2-2.0-0`, on Arch: `sudo pacman -S sdl2`, on Fedora: `sudo dnf install SDL2`).

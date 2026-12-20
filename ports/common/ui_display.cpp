@@ -35,6 +35,19 @@ inline uint16_t blend565(uint16_t bg, uint16_t fg, int a) {
   const int b = ((fg & 0x1F) * a + (bg & 0x1F) * ia + 7) / 15;
   return static_cast<uint16_t>((r << 11) | (g << 5) | b);
 }
+bool wantHdText(bool deckCanvas, bool sharpRequested, SDL_Renderer* renderer) {
+  if (const char* env = SDL_getenv("DTRK_HD")) {
+    if (std::strcmp(env, "0") == 0) return false;
+    if (std::strcmp(env, "1") == 0) return true;
+  }
+  if (deckCanvas) return true;
+  if (sharpRequested && spDisplaySize(renderer)) return false;
+#if defined(__x86_64__) || defined(_M_X64) || defined(__APPLE__)
+  return true;
+#else
+  return false;
+#endif
+}
 }  // namespace
 
 bool LGFX::begin(bool fullscreen, bool headless, bool deckCanvas) {
@@ -67,7 +80,7 @@ bool LGFX::createTextures(bool requested) {
   if (SDL_RenderSetLogicalSize(renderer_, logW, logH) != 0) return false;
   texture_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, width, height);
   if (!texture_) return false;
-  if (deckCanvas_) {
+  if (wantHdText(deckCanvas_, requested, renderer_)) {
     SDL_SetTextureScaleMode(texture_, SDL_ScaleModeLinear);
     hdTexture_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, hdWidth, hdHeight);
     if (hdTexture_) {
@@ -201,7 +214,7 @@ void LGFX::present(const uint16_t* frame, const uint16_t* sharp, const uint16_t*
     if (sharp && !composite_->sharpPixels_.empty()) sharp = composite_->sharpPixels_.data();
     if (hd && !composite_->hdPixels_.empty()) hd = composite_->hdPixels_.data();
   }
-  const bool drawHd = deckCanvas_ && hd && hdTexture_;
+  const bool drawHd = hd && hdTexture_;
   if (drawHd) {
     const uint16_t* src = hd;
     if (inverted_ || idleColor_) {
@@ -259,7 +272,7 @@ void LGFX::copyFrame(bool sharp, bool hd) {
     SDL_RenderCopy(renderer_, sharpTexture_, nullptr, &dst);
     SDL_RenderSetScale(renderer_, sx, sy);
   } else {
-    SDL_RenderCopy(renderer_, texture_, nullptr, nullptr);
+    SDL_RenderCopy(renderer_, hd ? hdTexture_ : texture_, nullptr, nullptr);
   }
 }
 

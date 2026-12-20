@@ -8,9 +8,9 @@
 
 ```bash
 ./d-trk.sh                # полный экран (на Steam Deck автоматически включает Studio Deck)
-./d-trk.sh --windowed     # окно 960x640 (или 1280x800 с --deck)
+./d-trk.sh --windowed     # окно 960x640 HD (или 1280x800 с --deck)
 ./d-trk.sh --deck         # принудительно включить панели Studio Deck 1280x800 на обычном Linux
-./d-trk.sh --no-deck      # классический экран 480x320 без боковых панелей
+./d-trk.sh --no-deck      # классический экран 3:2 без боковых панелей (со сглаженным HD-шрифтом; DTRK_HD=0 вернёт ретро-пиксели)
 ```
 
 Из системных библиотек нужен только `libSDL2-2.0.so.0` (на SteamOS уже установлен; на Ubuntu/Debian: `sudo apt install libsdl2-2.0-0`, Arch: `sudo pacman -S sdl2`, Fedora: `sudo dnf install SDL2`).
