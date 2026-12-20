@@ -15,6 +15,7 @@
 #include "ui/app.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -694,6 +695,8 @@ int run(bool test, bool fullscreen, bool headless, bool deckCanvas) {
   bool touchReasserted = false;
   bool trackerPointerActive = false;
   int64_t trackerPointerId = 0;
+  float classicRx = 0.f, classicRy = 0.f;
+  bool classicXyActive = false;
   auto handlePointerDown = [&](int64_t id, int lx, int ly) {
     if (lcd.deckCanvas() && deck.pointerDown(id, lx, ly)) return;
     int tx = lx, ty = ly;
@@ -812,6 +815,48 @@ int run(bool test, bool fullscreen, bool headless, bool deckCanvas) {
           if (e.motion.which != SDL_TOUCH_MOUSEID && (e.motion.state & SDL_BUTTON_LMASK) &&
               !input.suppressDesktopMouse()) {
             handlePointerMove(brick::DeckPanel::kMouseId, e.motion.x, e.motion.y, true);
+          }
+          break;
+        case SDL_CONTROLLERAXISMOTION:
+          if (!input.remapping() &&
+              (e.caxis.axis == SDL_CONTROLLER_AXIS_RIGHTX || e.caxis.axis == SDL_CONTROLLER_AXIS_RIGHTY)) {
+            const int axis = (e.caxis.axis == SDL_CONTROLLER_AXIS_RIGHTX) ? 0 : 1;
+            if (lcd.deckCanvas() && lcd.deckPanels()) {
+              deck.rightStickAxis(axis, e.caxis.value);
+            } else if (app->brickXyPadActive()) {
+              const float v = std::clamp(static_cast<float>(e.caxis.value) / 32767.f, -1.f, 1.f);
+              if (axis == 0) classicRx = v;
+              else classicRy = v;
+              const float mag = std::hypot(classicRx, classicRy);
+              if (!classicXyActive && mag >= 0.20f) {
+                classicXyActive = true;
+                app->brickXyStick(classicRx, classicRy, true);
+              } else if (classicXyActive) {
+                if (mag <= 0.14f) {
+                  classicXyActive = false;
+                  app->brickXyStick(0.f, 0.f, false);
+                } else {
+                  app->brickXyStick(classicRx, classicRy, true);
+                }
+              }
+            }
+          }
+          break;
+        case SDL_CONTROLLERBUTTONDOWN:
+          if (!input.remapping() && e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) {
+            if (lcd.deckCanvas() && lcd.deckPanels()) {
+              deck.rightStickClick();
+            } else if (app->brickXyPadActive()) {
+              app->brickXyToggleLatch();
+            }
+          }
+          break;
+        case SDL_CONTROLLERDEVICEREMOVED:
+          deck.releaseAll();
+          if (classicXyActive) {
+            classicXyActive = false;
+            classicRx = classicRy = 0.f;
+            app->brickXyStick(0.f, 0.f, false);
           }
           break;
       }

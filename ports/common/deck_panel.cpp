@@ -179,12 +179,16 @@ void fillCircleAA(SDL_Renderer* r, int cx, int cy, int rad, uint16_t color, uint
 
 template <int W, int H, int Stride>
 SDL_Texture* buildFontAtlas(SDL_Renderer* r, const uint8_t (&glyphs)[95][H * Stride]) {
-  const int atlasW = 95 * W;
-  std::vector<uint32_t> pixels(static_cast<size_t>(atlasW * H), 0);
+  // 1px transparent padding around every glyph prevents linear-filter bleed across neighbors at
+  // non-integer desktop scales (e.g. 1920x1080 fullscreen = 1.35x).
+  constexpr int kCellW = W + 2;
+  constexpr int kCellH = H + 2;
+  const int atlasW = 95 * kCellW;
+  std::vector<uint32_t> pixels(static_cast<size_t>(atlasW * kCellH), 0);
   for (int g = 0; g < 95; ++g) {
     for (int row = 0; row < H; ++row) {
       const uint8_t* srcRow = glyphs[g] + row * Stride;
-      uint32_t* dstRow = pixels.data() + row * atlasW + g * W;
+      uint32_t* dstRow = pixels.data() + (row + 1) * atlasW + g * kCellW + 1;
       for (int col = 0; col < W; ++col) {
         const uint8_t pair = srcRow[col >> 1];
         const uint8_t a4 = (col & 1) ? (pair & 0x0F) : (pair >> 4);
@@ -193,9 +197,10 @@ SDL_Texture* buildFontAtlas(SDL_Renderer* r, const uint8_t (&glyphs)[95][H * Str
       }
     }
   }
-  SDL_Texture* tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, atlasW, H);
+  SDL_Texture* tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, atlasW, kCellH);
   if (!tex) return nullptr;
   SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+  SDL_SetTextureScaleMode(tex, SDL_ScaleModeLinear);
   SDL_UpdateTexture(tex, nullptr, pixels.data(), atlasW * static_cast<int>(sizeof(uint32_t)));
   return tex;
 }
@@ -231,7 +236,7 @@ void DeckPanel::drawTextHd(SDL_Renderer* r, const char* text, int x, int y, bool
     const unsigned char c = static_cast<unsigned char>(*text);
     if (c == ' ') continue;
     const int idx = (c >= 32 && c <= 126) ? c - 32 : '?' - 32;
-    SDL_Rect src{idx * cw, 0, cw, ch};
+    SDL_Rect src{idx * (cw + 2) + 1, 1, cw, ch};
     SDL_Rect dst{x, y, cw, ch};
     SDL_RenderCopy(r, tex, &src, &dst);
   }
@@ -284,7 +289,7 @@ void DeckPanel::releaseSlot(PointerSlot& slot) {
       app_.deckFill(false);
       break;
     case Target::XyPad:
-      if (!xyLatched_) app_.perf().deckXyUp();
+      if (!xyLatched_ && !rStickXyActive_) app_.perf().deckXyUp();
       break;
     default:
       break;
@@ -295,6 +300,14 @@ void DeckPanel::releaseSlot(PointerSlot& slot) {
 
 void DeckPanel::releaseAll() {
   for (auto& s : slots_) releaseSlot(s);
+  if (rStickXyActive_) {
+    rStickXyActive_ = false;
+    if (!xyLatched_) app_.perf().deckXyUp();
+  }
+  rStickX_ = 0.f;
+  rStickY_ = 0.f;
+  rStickKnobDir_ = 0;
+  rStickKnobAccum_ = 0.f;
   releaseLatched();
 }
 
@@ -315,13 +328,123 @@ void DeckPanel::releaseLatched() {
   if (changed) app_.invalidate();
 }
 
+bool DeckPanel::hasPointerXy() const {
+  for (const auto& s : slots_)
+    if (s.active && s.target == Target::XyPad) return true;
+  return false;
+}
+
 void DeckPanel::sync() {
+  const uint32_t now = SDL_GetTicks();
+  const uint32_t dtMs = (lastSyncMs_ != 0) ? std::min<uint32_t>(now - lastSyncMs_, 50u) : 0u;
+  lastSyncMs_ = now;
   if (app_.perf().heldCount() == 0) {
     if (perfLatchMask_ != 0 || xyLatched_) {
       perfLatchMask_ = 0;
       xyLatched_ = false;
       app_.invalidate();
     }
+  }
+  // Smooth continuous knob adjustment when right stick is deflected vertically in KNOBS mode.
+  if (rightMode_ == RightMode::Knobs && display_.deckCanvas() && display_.deckPanels() && dtMs > 0) {
+    const float ay = std::fabs(rStickY_);
+    constexpr float kDead = 0.22f;
+    if (ay > kDead) {
+      knobStickActive_ = true;
+      const float norm = std::clamp((ay - kDead) / (1.f - kDead), 0.f, 1.f);
+      // Up (rStickY_ < 0) increases value; non-linear curve gives 1-step precision near deadzone.
+      const float rate = 15.f + 135.f * norm * std::sqrt(norm);
+      const float dir = (rStickY_ < 0.f) ? 1.f : -1.f;
+      rStickKnobAccum_ += dir * rate * (static_cast<float>(dtMs) / 1000.f);
+      const int delta = static_cast<int>(rStickKnobAccum_);
+      if (delta != 0) {
+        rStickKnobAccum_ -= static_cast<float>(delta);
+        const int cur = getKnobValue(selectedKnob_);
+        if (cur >= 0) setKnobValue(selectedKnob_, cur + delta);
+      }
+    } else {
+      rStickKnobAccum_ = 0.f;
+    }
+  } else {
+    rStickKnobAccum_ = 0.f;
+  }
+}
+
+void DeckPanel::rightStickAxis(int axis, int16_t rawValue) {
+  if (!display_.deckCanvas() || !display_.deckPanels()) return;
+  const float norm = std::clamp(static_cast<float>(rawValue) / 32767.f, -1.f, 1.f);
+  if (axis == 0) rStickX_ = norm;
+  else if (axis == 1) rStickY_ = norm;
+  else return;
+
+  if (rightMode_ == RightMode::XyPad) {
+    const float mag = std::hypot(rStickX_, rStickY_);
+    constexpr float kEnter = 0.20f;
+    constexpr float kExit = 0.14f;
+    if (!rStickXyActive_ && mag >= kEnter) {
+      rStickXyActive_ = true;
+      xyX_ = std::clamp(static_cast<int>(std::lround((rStickX_ + 1.f) * 0.5f * static_cast<float>(kModBox.w - 1))), 0,
+                        kModBox.w - 1);
+      xyY_ = std::clamp(static_cast<int>(std::lround((rStickY_ + 1.f) * 0.5f * static_cast<float>(kModBox.h - 1))), 0,
+                        kModBox.h - 1);
+      if (app_.perf().deckXyDown(xyX_, xyY_, kModBox.w, kModBox.h)) {
+        if (latch_) xyLatched_ = true;
+      }
+      app_.invalidate();
+    } else if (rStickXyActive_) {
+      if (mag <= kExit) {
+        rStickXyActive_ = false;
+        if (!xyLatched_ && !hasPointerXy()) app_.perf().deckXyUp();
+        app_.invalidate();
+      } else {
+        xyX_ = std::clamp(static_cast<int>(std::lround((rStickX_ + 1.f) * 0.5f * static_cast<float>(kModBox.w - 1))),
+                          0, kModBox.w - 1);
+        xyY_ = std::clamp(static_cast<int>(std::lround((rStickY_ + 1.f) * 0.5f * static_cast<float>(kModBox.h - 1))),
+                          0, kModBox.h - 1);
+        app_.perf().deckXyMove(xyX_, xyY_, kModBox.w, kModBox.h);
+        app_.invalidate();
+      }
+    }
+  } else {
+    // KNOBS mode: discrete Left/Right flick selects which knob (CUT/RES/DEC/SND) Up/Down adjusts.
+    const float ax = std::fabs(rStickX_);
+    const float ay = std::fabs(rStickY_);
+    if (rStickKnobDir_ == 0 && ax > 0.60f && ax > ay) {
+      rStickKnobDir_ = (rStickX_ > 0.f) ? 1 : -1;
+      selectedKnob_ = (selectedKnob_ + rStickKnobDir_ + kKnobCount) % kKnobCount;
+      knobStickActive_ = true;
+      rStickKnobAccum_ = 0.f;
+      app_.invalidate();
+    } else if (rStickKnobDir_ != 0 && ax < 0.35f) {
+      rStickKnobDir_ = 0;
+    }
+  }
+}
+
+void DeckPanel::rightStickClick() {
+  if (!display_.deckCanvas() || !display_.deckPanels()) return;
+  if (rightMode_ == RightMode::XyPad) {
+    if (rStickXyActive_) {
+      xyLatched_ = !xyLatched_;
+      app_.toast(xyLatched_ ? "XY LATCH ON" : "XY LATCH OFF");
+      app_.invalidate();
+    } else if (xyLatched_) {
+      xyLatched_ = false;
+      app_.perf().deckXyUp();
+      app_.toast("XY OFF");
+      app_.invalidate();
+    } else {
+      rightMode_ = RightMode::Knobs;
+      knobStickActive_ = true;
+      rStickKnobDir_ = 0;
+      rStickKnobAccum_ = 0.f;
+      app_.invalidate();
+    }
+  } else {
+    rightMode_ = RightMode::XyPad;
+    rStickKnobDir_ = 0;
+    rStickKnobAccum_ = 0.f;
+    app_.invalidate();
   }
 }
 
@@ -335,12 +458,26 @@ void DeckPanel::setXfadeFromX(int lx) {
   app_.markDirty();
 }
 
-void DeckPanel::setKnobFromY(int knobIdx, int ly) {
+int DeckPanel::getKnobValue(int knobIdx) const {
+  const int tr = app_.curTrack();
+  const mt::Project& p = app_.project();
+  if (!p.trackInternal(tr)) return -1;
+  const mt::Instrument& inst = p.instruments[p.tracks[tr].instr % mt::kInstruments];
+  switch (knobIdx) {
+    case 0: return inst.cutoff;
+    case 1: return inst.reso;
+    case 2: return inst.decay;
+    case 3: return inst.send;
+    default: return -1;
+  }
+}
+
+void DeckPanel::setKnobValue(int knobIdx, int value) {
   const int tr = app_.curTrack();
   mt::Project& p = app_.project();
   if (!p.trackInternal(tr)) return;
   mt::Instrument& inst = p.instruments[p.tracks[tr].instr % mt::kInstruments];
-  const int v = std::clamp((kKnobTrackY + kKnobTrackH - ly) * 127 / kKnobTrackH, 0, 127);
+  const int v = std::clamp(value, 0, 127);
   uint8_t* field = nullptr;
   switch (knobIdx) {
     case 0: field = &inst.cutoff; break;
@@ -356,6 +493,11 @@ void DeckPanel::setKnobFromY(int knobIdx, int ly) {
   engine::unlockProject();
   app_.motionObserve(false);
   app_.markDirty();
+}
+
+void DeckPanel::setKnobFromY(int knobIdx, int ly) {
+  const int v = std::clamp((kKnobTrackY + kKnobTrackH - ly) * 127 / kKnobTrackH, 0, 127);
+  setKnobValue(knobIdx, v);
 }
 
 int DeckPanel::padMidiNote(int padIdx) const {
@@ -485,6 +627,7 @@ bool DeckPanel::pointerDown(int64_t id, int lx, int ly) {
         if (hit(kr, lx, ly)) {
           slot->target = Target::Knob;
           slot->index = k;
+          selectedKnob_ = k;
           setKnobFromY(k, ly);
           return true;
         }
@@ -753,8 +896,9 @@ void DeckPanel::draw(SDL_Renderer* r, bool panelsVisible) const {
     for (int k = 0; k < kKnobCount; ++k) {
       const int kx = kKnobX0 + k * kKnobPitch;
       const SDL_Rect track{kx, kKnobTrackY, kKnobW, kKnobTrackH};
+      const bool sel = knobStickActive_ && k == selectedKnob_;
       fillRoundedRect(r, track, 8, ui::kBg);
-      drawRoundedBorder(r, track, 8, ui::kDim, 1);
+      drawRoundedBorder(r, track, 8, sel ? colors[k] : ui::kDim, sel ? 2 : 1);
       if (internal) {
         const int fh = vals[k] * (kKnobTrackH - 6) / 127;
         if (fh > 4) {

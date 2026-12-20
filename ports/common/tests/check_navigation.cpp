@@ -797,6 +797,34 @@ void deckPanelTest() {
   deck.pointerUp(9, 1260, 400);
   require(lcd.deckPanels(), "DECK pill restores panels");
 
+  // Right analog stick + R3: switch KNOBS -> XY PAD, engage XY with stick, latch with R3,
+  // release stick (stays active), click R3 to clear, click R3 again to switch to KNOBS,
+  // flick right to select RES (knob 1), push up to raise reso.
+  deck.rightStickClick();
+  require(deck.rightMode() == brick::DeckPanel::RightMode::XyPad, "R3 toggles KNOBS -> XY PAD");
+  deck.rightStickAxis(0, 24000);
+  deck.rightStickAxis(1, -24000);
+  require(app->perf().xyActive() && app->perf().heldCount() > 0, "Right stick engages Deck XY PAD");
+  deck.rightStickClick();  // latch while deflected
+  deck.rightStickAxis(0, 0);
+  deck.rightStickAxis(1, 0);
+  require(app->perf().xyActive(), "R3 while deflected latches XY PAD");
+  deck.rightStickClick();  // unlatch at center
+  require(!app->perf().xyActive(), "R3 at center clears latched XY PAD");
+  deck.rightStickClick();  // switch XY PAD -> KNOBS
+  require(deck.rightMode() == brick::DeckPanel::RightMode::Knobs, "R3 switches XY PAD -> KNOBS");
+  require(deck.selectedKnob() == 0, "Default selected knob is CUT (0)");
+  deck.rightStickAxis(0, 28000);  // flick right -> RES (1)
+  deck.rightStickAxis(0, 0);
+  require(deck.selectedKnob() == 1, "Right stick flick selects RES knob (1)");
+  project->instruments[0].reso = 20;
+  deck.rightStickAxis(1, -30000);  // push up -> increase reso
+  deck.sync();
+  SDL_Delay(60);
+  deck.sync();
+  deck.rightStickAxis(1, 0);
+  require(project->instruments[0].reso > 20, "Right stick vertical motion raises selected knob");
+
   engine::postWait(engine::Cmd::Stop);
   app->tick();
 }

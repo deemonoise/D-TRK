@@ -367,6 +367,36 @@ void App::brickXyToggleLatch() {
   dirty_ = true;
 }
 
+void App::brickXyStick(float rx, float ry, bool active) {
+  if (!brickXyPadActive()) return;
+  if (active) {
+    int nx = static_cast<int>((rx + 1.f) * 0.5f * static_cast<float>(kScreenW - 1) + 0.5f);
+    int ny = static_cast<int>((ry + 1.f) * 0.5f * static_cast<float>(kAreaH - 1) + 0.5f);
+    if (nx < 0) nx = 0;
+    else if (nx >= kScreenW) nx = kScreenW - 1;
+    if (ny < 0) ny = 0;
+    else if (ny >= kAreaH) ny = kAreaH - 1;
+    brickXyX_ = static_cast<int16_t>(nx);
+    brickXyY_ = static_cast<int16_t>(ny);
+    xyPad_.touch(brickXyX_, brickXyY_, millis());
+    if (!brickXyDown_ && !brickXyLatch_) {
+      brickXyDown_ = true;
+      if (!perf_.xyDown(brickXyX_, brickXyY_, kScreenW, kAreaH)) {
+        brickXyDown_ = false;
+        xyPad_.lift();
+      }
+    } else {
+      perf_.xyMove(brickXyX_, brickXyY_, kScreenW, kAreaH);
+    }
+    dirty_ = true;
+  } else if (brickXyDown_ && !brickXyLatch_) {
+    brickXyDown_ = false;
+    perf_.xyUp();
+    xyPad_.lift();
+    dirty_ = true;
+  }
+}
+
 void App::deckTransport() {
   transport();
   dirty_ = true;
@@ -2231,6 +2261,7 @@ void App::drawBattery() {
 #ifdef DTRK_BRICK
   const auto& battery = brickBattery_.state();
   const int pct = battery.capacity;
+  if (pct < 0 && battery.usb == brick::UsbPower::Unknown && battery.status == brick::ChargeStatus::Unknown) return;
   const bool chg = battery.status == brick::ChargeStatus::Charging;
   const bool plugged = battery.usb == brick::UsbPower::Online;
   const uint16_t c = plugged || chg ? kGreen : (pct < 0 ? kDim : pct <= 10 ? kRed : pct <= 20 ? kYellow : kDim);

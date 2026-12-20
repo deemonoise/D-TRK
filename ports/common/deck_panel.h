@@ -31,12 +31,15 @@ class DeckPanel {
   bool pointerUp(int64_t id, int lx, int ly);
 
   void releaseAll();
-  void sync();  // Keep latch visuals in sync when playback stops.
+  void sync();  // Keep latch visuals and right-stick knob motion in sync.
+  void rightStickAxis(int axis, int16_t rawValue);  // axis: 0 = X, 1 = Y
+  void rightStickClick();                           // R3: latch XY or toggle XY PAD / KNOBS
   void draw(SDL_Renderer* r, bool panelsVisible) const;
 
   BottomMode bottomMode() const { return bottomMode_; }
   RightMode rightMode() const { return rightMode_; }
   bool latch() const { return latch_; }
+  int selectedKnob() const { return selectedKnob_; }
 
  private:
   enum class Target : uint8_t { None, PerfPad, NotePad, Fill, Xfade, XyPad, Knob, Button };
@@ -55,7 +58,10 @@ class DeckPanel {
   void releaseSlot(PointerSlot& slot);
   void releaseLatched();
   void setXfadeFromX(int lx);
+  void setKnobValue(int knobIdx, int value);
+  int getKnobValue(int knobIdx) const;
   void setKnobFromY(int knobIdx, int ly);
+  bool hasPointerXy() const;
   int padMidiNote(int padIdx) const;
   bool isPadHeldNote(int note) const;
   void ensureFonts(SDL_Renderer* r) const;
@@ -77,6 +83,13 @@ class DeckPanel {
   uint8_t perfLatchMask_ = 0;
   bool xyLatched_ = false;
   int xyX_ = 148, xyY_ = 192;
+  float rStickX_ = 0.f, rStickY_ = 0.f;
+  bool rStickXyActive_ = false;
+  int8_t rStickKnobDir_ = 0;
+  int selectedKnob_ = 0;
+  bool knobStickActive_ = false;
+  float rStickKnobAccum_ = 0.f;
+  uint32_t lastSyncMs_ = 0;
   std::array<PointerSlot, kMaxPointers> slots_{};
 };
 

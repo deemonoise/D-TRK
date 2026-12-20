@@ -77,6 +77,7 @@ class App {
   void brickXyMove(int dx, int dy, bool fine);
   void brickXyHold(bool down);
   void brickXyToggleLatch();
+  void brickXyStick(float rx, float ry, bool active);
   void deckTransport();
   void deckRecord(bool motionOnly = false);
   void deckFill(bool down);

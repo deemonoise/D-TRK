@@ -40,6 +40,7 @@ The core tracker renders smoothly at native **960×640 HD** (antialiased DejaVu 
 
 - **Gamepad (Xbox / Steam Deck labels by default)**:
   - **D-pad / Left Stick**: Navigate / edit values
+  - **Right Stick / R3**: Control **XY PAD** (deflect to engage, **R3** to latch/clear) and **KNOBS** (**R3** at center switches XY PAD ↔ KNOBS, Left/Right picks `CUT`/`RES`/`DEC`/`SND`, Up/Down adjusts with Motion REC)
   - **A**: Confirm / insert note / hold + D-pad to edit
   - **B**: Back / cancel / hold **Select + B** for Undo
   - **X**: Context menu (`DICE` on `PROJ`, `PREVIEW` on `INST`, `Select + X` for `PRESET`)
