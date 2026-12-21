@@ -368,7 +368,7 @@ void App::brickXyToggleLatch() {
 }
 
 void App::brickXyStick(float rx, float ry, bool active) {
-  if (!brickXyPadActive()) return;
+  if (!brickXyPadActive() || brickXyLatch_) return;
   if (active) {
     int nx = static_cast<int>((rx + 1.f) * 0.5f * static_cast<float>(kScreenW - 1) + 0.5f);
     int ny = static_cast<int>((ry + 1.f) * 0.5f * static_cast<float>(kAreaH - 1) + 0.5f);
@@ -393,6 +393,8 @@ void App::brickXyStick(float rx, float ry, bool active) {
     brickXyDown_ = false;
     perf_.xyUp();
     xyPad_.lift();
+    brickXyX_ = kScreenW / 2;
+    brickXyY_ = kAreaH / 2;
     dirty_ = true;
   }
 }

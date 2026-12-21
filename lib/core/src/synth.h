@@ -211,6 +211,11 @@ class Synth {
   // Meters on (MIX shown): the voices go through their segment buffer to measure the peaks; off,
   // a voice without sends skips the peak scan. Peaks stay 0 when off.
   void setMeters(bool on) { meters_ = on; }
+  // Real-time UI override for a track's parameter lock (e.g. Studio Deck KNOBS over existing FX
+  // automation): immediately updates sounding voices and supersedes queued lookahead step locks
+  // until cleared.
+  void setLiveLock(uint8_t track, int lockIdx, uint8_t val);
+  void clearLiveLock(uint8_t track, int lockIdx = -1);
 
   // Profiling (PROJ -> SYS -> CPU profile): cycles spent per stage, summed until takeProfile().
   // clock = a cycle counter; nullptr (the default) = off, no cost. cache = cacheInstruments(). Control: instLfo = the shared
@@ -537,6 +542,8 @@ class Synth {
   bool fmCache_ = true;
   uint32_t fmCalls_ = 0;
   uint32_t drumCalls_ = 0;
+  uint32_t liveLockMask_[kTracks] = {};
+  uint8_t liveLock_[kTracks][kLocks] = {};
 };
 
 // Where an event stamped t (us) lands in the block that starts playing at blockT: sample offset,

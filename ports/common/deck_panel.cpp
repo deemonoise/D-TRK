@@ -1,10 +1,13 @@
 #include "deck_panel.h"
+#include "automation.h"
+#include "brick_runtime.h"
 #include "engine/engine.h"
 #include "hd_font.h"
 #include "hw/lgfx_config.h"
 #include "note_name.h"
 #include "perf_fx.h"
 #include "scale.h"
+#include "scene.h"
 #include "ui/app.h"
 #include "ui/theme.h"
 
@@ -289,8 +292,22 @@ void DeckPanel::releaseSlot(PointerSlot& slot) {
       app_.deckFill(false);
       break;
     case Target::XyPad:
-      if (!xyLatched_ && !rStickXyActive_) app_.perf().deckXyUp();
+      if (!xyLatched_ && !rStickXyActive_) {
+        app_.perf().deckXyUp();
+        xyX_ = kModBox.w / 2;
+        xyY_ = kModBox.h / 2;
+      }
       break;
+    case Target::Knob: {
+      const int k = slot.index;
+      slot = {};
+      if (k >= 0 && !liveKnobRecLatched_ && !hasPointerKnob(k) &&
+          !(rStickKnobMoving_ && selectedKnob_ == k)) {
+        clearLiveKnob(k);
+      }
+      app_.invalidate();
+      return;
+    }
     default:
       break;
   }
@@ -308,6 +325,8 @@ void DeckPanel::releaseAll() {
   rStickY_ = 0.f;
   rStickKnobDir_ = 0;
   rStickKnobAccum_ = 0.f;
+  rStickKnobMoving_ = false;
+  clearLiveKnob(-1);
   releaseLatched();
 }
 
@@ -323,6 +342,10 @@ void DeckPanel::releaseLatched() {
   if (xyLatched_) {
     xyLatched_ = false;
     app_.perf().deckXyUp();
+    if (!hasPointerXy()) {
+      xyX_ = kModBox.w / 2;
+      xyY_ = kModBox.h / 2;
+    }
     changed = true;
   }
   if (changed) app_.invalidate();
@@ -334,14 +357,75 @@ bool DeckPanel::hasPointerXy() const {
   return false;
 }
 
+bool DeckPanel::hasPointerKnob(int knobIdx) const {
+  for (const auto& s : slots_)
+    if (s.active && s.target == Target::Knob && s.index == knobIdx) return true;
+  return false;
+}
+
+void DeckPanel::clearLiveKnob(int knobIdx) {
+  if (liveKnobMask_ == 0 || liveKnobTrack_ < 0) {
+    liveKnobMask_ = 0;
+    liveKnobTrack_ = -1;
+    liveKnobRecLatched_ = false;
+    return;
+  }
+  const uint8_t tr = static_cast<uint8_t>(liveKnobTrack_);
+  if (knobIdx < 0) {
+    brick::clearLiveLock(tr, -1);
+    liveKnobMask_ = 0;
+    liveKnobTrack_ = -1;
+    liveKnobRecLatched_ = false;
+    return;
+  }
+  if (knobIdx >= kKnobCount || !(liveKnobMask_ & (1u << knobIdx))) return;
+  const mt::Project& p = app_.project();
+  const mt::Instrument& inst = p.instruments[p.tracks[tr].instr % mt::kInstruments];
+  int lockIdx = -1;
+  if (knobIdx == 0) lockIdx = mt::kLockFlt;
+  else if (knobIdx == 1) lockIdx = mt::kLockRes;
+  else if (knobIdx == 2 && (inst.type == mt::InstrType::Fm || inst.type == mt::InstrType::Drum))
+    lockIdx = mt::kMacDec;
+  else if (knobIdx == 3) lockIdx = mt::kLockDly;
+  if (lockIdx >= 0) brick::clearLiveLock(tr, lockIdx);
+  liveKnobMask_ &= static_cast<uint8_t>(~(1u << knobIdx));
+  if (liveKnobMask_ == 0) {
+    liveKnobTrack_ = -1;
+    liveKnobRecLatched_ = false;
+  }
+}
+
 void DeckPanel::sync() {
   const uint32_t now = SDL_GetTicks();
   const uint32_t dtMs = (lastSyncMs_ != 0) ? std::min<uint32_t>(now - lastSyncMs_, 50u) : 0u;
   lastSyncMs_ = now;
+  const auto& st = app_.status();
+  if (liveKnobMask_ != 0) {
+    const bool trackChanged = liveKnobTrack_ != app_.curTrack();
+    const bool stopped = !st.playing;
+    const bool recEnded = liveKnobRecLatched_ && (!app_.deckRecording() || st.loop != liveKnobRecLoop_);
+    if (trackChanged || stopped) {
+      clearLiveKnob(-1);
+    } else if (recEnded) {
+      liveKnobRecLatched_ = false;
+      for (int k = 0; k < kKnobCount; ++k) {
+        if ((liveKnobMask_ & (1u << k)) && !hasPointerKnob(k) &&
+            !(rStickKnobMoving_ && selectedKnob_ == k)) {
+          clearLiveKnob(k);
+        }
+      }
+      app_.invalidate();
+    }
+  }
   if (app_.perf().heldCount() == 0) {
     if (perfLatchMask_ != 0 || xyLatched_) {
+      const bool wasXy = xyLatched_;
       perfLatchMask_ = 0;
       xyLatched_ = false;
+      if (wasXy && !hasPointerXy() && !rStickXyActive_) {
+        xyX_ = kModBox.w / 2;
+        xyY_ = kModBox.h / 2;
+      }
       app_.invalidate();
     }
   }
@@ -351,6 +435,7 @@ void DeckPanel::sync() {
     constexpr float kDead = 0.22f;
     if (ay > kDead) {
       knobStickActive_ = true;
+      rStickKnobMoving_ = true;
       const float norm = std::clamp((ay - kDead) / (1.f - kDead), 0.f, 1.f);
       // Up (rStickY_ < 0) increases value; non-linear curve gives 1-step precision near deadzone.
       const float rate = 15.f + 135.f * norm * std::sqrt(norm);
@@ -359,13 +444,26 @@ void DeckPanel::sync() {
       const int delta = static_cast<int>(rStickKnobAccum_);
       if (delta != 0) {
         rStickKnobAccum_ -= static_cast<float>(delta);
-        const int cur = getKnobValue(selectedKnob_);
+        const int cur = effectiveKnobValue(selectedKnob_);
         if (cur >= 0) setKnobValue(selectedKnob_, cur + delta);
       }
     } else {
+      if (rStickKnobMoving_) {
+        rStickKnobMoving_ = false;
+        if (!liveKnobRecLatched_) {
+          for (int k = 0; k < kKnobCount; ++k) {
+            if ((liveKnobMask_ & (1u << k)) && !hasPointerKnob(k)) clearLiveKnob(k);
+          }
+          app_.invalidate();
+        }
+      }
       rStickKnobAccum_ = 0.f;
     }
   } else {
+    if (rStickKnobMoving_) {
+      rStickKnobMoving_ = false;
+      if (!liveKnobRecLatched_) clearLiveKnob(-1);
+    }
     rStickKnobAccum_ = 0.f;
   }
 }
@@ -381,20 +479,28 @@ void DeckPanel::rightStickAxis(int axis, int16_t rawValue) {
     const float mag = std::hypot(rStickX_, rStickY_);
     constexpr float kEnter = 0.20f;
     constexpr float kExit = 0.14f;
+    // While XY is locked (R3 / LOCK), freeze the locked position against stick release & movement
+    // until unlocked with R3 (or CLEAR / stop).
+    if (xyLatched_) {
+      if (mag <= kExit) rStickXyActive_ = false;
+      return;
+    }
     if (!rStickXyActive_ && mag >= kEnter) {
       rStickXyActive_ = true;
       xyX_ = std::clamp(static_cast<int>(std::lround((rStickX_ + 1.f) * 0.5f * static_cast<float>(kModBox.w - 1))), 0,
                         kModBox.w - 1);
       xyY_ = std::clamp(static_cast<int>(std::lround((rStickY_ + 1.f) * 0.5f * static_cast<float>(kModBox.h - 1))), 0,
                         kModBox.h - 1);
-      if (app_.perf().deckXyDown(xyX_, xyY_, kModBox.w, kModBox.h)) {
-        if (latch_) xyLatched_ = true;
-      }
+      app_.perf().deckXyDown(xyX_, xyY_, kModBox.w, kModBox.h);
       app_.invalidate();
     } else if (rStickXyActive_) {
       if (mag <= kExit) {
         rStickXyActive_ = false;
-        if (!xyLatched_ && !hasPointerXy()) app_.perf().deckXyUp();
+        if (!hasPointerXy()) {
+          app_.perf().deckXyUp();
+          xyX_ = kModBox.w / 2;
+          xyY_ = kModBox.h / 2;
+        }
         app_.invalidate();
       } else {
         xyX_ = std::clamp(static_cast<int>(std::lround((rStickX_ + 1.f) * 0.5f * static_cast<float>(kModBox.w - 1))),
@@ -410,8 +516,10 @@ void DeckPanel::rightStickAxis(int axis, int16_t rawValue) {
     const float ax = std::fabs(rStickX_);
     const float ay = std::fabs(rStickY_);
     if (rStickKnobDir_ == 0 && ax > 0.60f && ax > ay) {
+      const int prevKnob = selectedKnob_;
       rStickKnobDir_ = (rStickX_ > 0.f) ? 1 : -1;
       selectedKnob_ = (selectedKnob_ + rStickKnobDir_ + kKnobCount) % kKnobCount;
+      if (!liveKnobRecLatched_ && !hasPointerKnob(prevKnob)) clearLiveKnob(prevKnob);
       knobStickActive_ = true;
       rStickKnobAccum_ = 0.f;
       app_.invalidate();
@@ -424,14 +532,20 @@ void DeckPanel::rightStickAxis(int axis, int16_t rawValue) {
 void DeckPanel::rightStickClick() {
   if (!display_.deckCanvas() || !display_.deckPanels()) return;
   if (rightMode_ == RightMode::XyPad) {
-    if (rStickXyActive_) {
-      xyLatched_ = !xyLatched_;
-      app_.toast(xyLatched_ ? "XY LATCH ON" : "XY LATCH OFF");
-      app_.invalidate();
-    } else if (xyLatched_) {
+    if (xyLatched_) {
       xyLatched_ = false;
-      app_.perf().deckXyUp();
-      app_.toast("XY OFF");
+      rStickXyActive_ = false;
+      if (!hasPointerXy()) {
+        app_.perf().deckXyUp();
+        xyX_ = kModBox.w / 2;
+        xyY_ = kModBox.h / 2;
+      }
+      app_.toast("XY LOCK OFF");
+      app_.invalidate();
+    } else if (rStickXyActive_ && app_.perf().xyActive()) {
+      xyLatched_ = true;
+      rStickXyActive_ = false;
+      app_.toast("XY LOCK ON");
       app_.invalidate();
     } else {
       rightMode_ = RightMode::Knobs;
@@ -466,10 +580,75 @@ int DeckPanel::getKnobValue(int knobIdx) const {
   switch (knobIdx) {
     case 0: return inst.cutoff;
     case 1: return inst.reso;
-    case 2: return inst.decay;
+    case 2: return (inst.type == mt::InstrType::Fm || inst.type == mt::InstrType::Drum) ? inst.macro[0] : inst.decay;
     case 3: return inst.send;
     default: return -1;
   }
+}
+
+int DeckPanel::effectiveKnobValue(int knobIdx, bool* modulated) const {
+  if (modulated) *modulated = false;
+  const int tr = app_.curTrack();
+  const mt::Project& p = app_.project();
+  if (!p.trackInternal(tr)) return -1;
+  const mt::Instrument& inst = p.instruments[p.tracks[tr].instr % mt::kInstruments];
+  const int base = getKnobValue(knobIdx);
+  if (base < 0) return -1;
+
+  // If the user is actively riding/recording this knob live, show the live override value smoothly.
+  if (tr == liveKnobTrack_ && (liveKnobMask_ & (1u << knobIdx))) {
+    if (modulated) *modulated = liveKnobVal_[knobIdx] != base;
+    return liveKnobVal_[knobIdx];
+  }
+
+  // Start with Scene A/B morphed value (matches Synth::morphT).
+  int eff = base;
+  if (knobIdx == 0) eff = mt::sceneTrkEff(p, tr, mt::kScnCut);
+  else if (knobIdx == 1) eff = mt::sceneTrkEff(p, tr, mt::kScnRes);
+  else if (knobIdx == 3) eff = mt::sceneTrkEff(p, tr, mt::kScnDly);
+  if (eff != base && modulated) *modulated = true;
+
+  // Overlay active step FX parameter lock while playing (matches Synth::fx voice lock lifecycle).
+  const auto& st = app_.status();
+  if (!st.playing || app_.automationMuted(tr)) return eff;
+
+  mt::Fx targetFx = mt::Fx::None;
+  switch (knobIdx) {
+    case 0: targetFx = mt::Fx::FLT; break;
+    case 1: targetFx = mt::Fx::RES; break;
+    case 2:
+      if (inst.type == mt::InstrType::Fm || inst.type == mt::InstrType::Drum) targetFx = mt::Fx::DCY;
+      break;
+    case 3: targetFx = mt::Fx::DLY; break;
+    default: break;
+  }
+  if (targetFx == mt::Fx::None) return eff;
+
+  const mt::Pattern& pt = p.patterns[st.pattern % mt::kPatterns];
+  const int patLen = pt.length > 0 ? pt.length : 1;
+  const int tl = (pt.trackLen[tr] && pt.trackLen[tr] < patLen) ? pt.trackLen[tr] : patLen;
+  if (tl <= 0) return eff;
+
+  const int d = mt::speedDiv(mt::toSpeed(pt.trackSpeed[tr]));
+  int curStep = 0;
+  if (d <= 1) {
+    curStep = mt::trackStepAt(pt, tr, st.pos, st.loop, 0);
+  } else {
+    const uint64_t c = static_cast<uint64_t>(st.loop) * static_cast<uint64_t>(patLen) + st.pos;
+    curStep = static_cast<int>(((c - c % static_cast<uint64_t>(d)) / static_cast<uint64_t>(d)) %
+                               static_cast<uint64_t>(tl));
+  }
+  for (int back = 0; back < tl; ++back) {
+    const int sIdx = (curStep - back + tl) % tl;
+    const mt::Step& step = pt.steps[tr][sIdx];
+    const int fxVal = mt::automationGet(step, targetFx);
+    if (fxVal >= 0) {
+      if (modulated) *modulated = true;
+      return std::clamp(fxVal, 0, 127);
+    }
+    if (step.hasNote()) break;
+  }
+  return eff;
 }
 
 void DeckPanel::setKnobValue(int knobIdx, int value) {
@@ -479,14 +658,57 @@ void DeckPanel::setKnobValue(int knobIdx, int value) {
   mt::Instrument& inst = p.instruments[p.tracks[tr].instr % mt::kInstruments];
   const int v = std::clamp(value, 0, 127);
   uint8_t* field = nullptr;
+  int lockIdx = -1;
   switch (knobIdx) {
-    case 0: field = &inst.cutoff; break;
-    case 1: field = &inst.reso; break;
-    case 2: field = &inst.decay; break;
-    case 3: field = &inst.send; break;
+    case 0:
+      field = &inst.cutoff;
+      lockIdx = mt::kLockFlt;
+      break;
+    case 1:
+      field = &inst.reso;
+      lockIdx = mt::kLockRes;
+      break;
+    case 2:
+      if (inst.type == mt::InstrType::Fm || inst.type == mt::InstrType::Drum) {
+        field = &inst.macro[0];
+        lockIdx = mt::kMacDec;
+      } else {
+        field = &inst.decay;
+      }
+      break;
+    case 3:
+      field = &inst.send;
+      lockIdx = mt::kLockDly;
+      break;
     default: return;
   }
-  if (*field == static_cast<uint8_t>(v)) return;
+  const auto& st = app_.status();
+  const bool rec = app_.deckRecording();
+  // Live-override the synth's active & queued step locks while playing so the knob change is heard
+  // immediately even over existing FX automation (instead of waiting for the next pattern pass).
+  if (st.playing && lockIdx >= 0) {
+    if (liveKnobTrack_ >= 0 && liveKnobTrack_ != tr) clearLiveKnob(-1);
+    liveKnobTrack_ = tr;
+    liveKnobMask_ |= static_cast<uint8_t>(1u << knobIdx);
+    liveKnobVal_[knobIdx] = static_cast<uint8_t>(v);
+    if (rec) {
+      liveKnobRecLatched_ = true;
+      liveKnobRecLoop_ = st.loop;
+    }
+    brick::setLiveLock(static_cast<uint8_t>(tr), lockIdx, static_cast<uint8_t>(v));
+  }
+  const bool sameBase = (*field == static_cast<uint8_t>(v));
+  if (sameBase && !rec) {
+    app_.invalidate();
+    return;
+  }
+  if (sameBase && rec) {
+    // Force a before != after delta so MotionLatch latches and overwrites existing step FX even
+    // when the target value matches the instrument's base parameter.
+    engine::lockProject();
+    *field = static_cast<uint8_t>(v > 0 ? v - 1 : 1);
+    engine::unlockProject();
+  }
   app_.motionObserve(true, tr);
   engine::lockProject();
   *field = static_cast<uint8_t>(v);
@@ -891,7 +1113,6 @@ void DeckPanel::draw(SDL_Renderer* r, bool panelsVisible) const {
     drawTextHd(r, buf, kModBox.x + 14, kModBox.y + 10, true, internal ? ui::kCursor : ui::kDim);
 
     static constexpr const char* kLabels[kKnobCount] = {"CUT", "RES", "DEC", "SND"};
-    const uint8_t vals[kKnobCount] = {inst.cutoff, inst.reso, inst.decay, inst.send};
     const uint16_t colors[kKnobCount] = {ui::kCyan, ui::kYellow, ui::kGreen, ui::kCursor};
     for (int k = 0; k < kKnobCount; ++k) {
       const int kx = kKnobX0 + k * kKnobPitch;
@@ -900,12 +1121,20 @@ void DeckPanel::draw(SDL_Renderer* r, bool panelsVisible) const {
       fillRoundedRect(r, track, 8, ui::kBg);
       drawRoundedBorder(r, track, 8, sel ? colors[k] : ui::kDim, sel ? 2 : 1);
       if (internal) {
-        const int fh = vals[k] * (kKnobTrackH - 6) / 127;
+        bool modulated = false;
+        const int baseVal = std::max(0, getKnobValue(k));
+        const int effVal = std::max(0, effectiveKnobValue(k, &modulated));
+        const int fh = effVal * (kKnobTrackH - 6) / 127;
         if (fh > 4) {
           fillRoundedRect(r, {kx + 3, kKnobTrackY + kKnobTrackH - 3 - fh, kKnobW - 6, fh}, 5, colors[k]);
         }
-        std::snprintf(buf, sizeof(buf), "%u", vals[k]);
-        drawCenteredHd(r, buf, {kx, kKnobTrackY + kKnobTrackH + 4, kKnobW, 20}, false, ui::kText);
+        if (modulated && effVal != baseVal) {
+          const int by = kKnobTrackY + kKnobTrackH - 3 - baseVal * (kKnobTrackH - 6) / 127;
+          fillRect(r, {kx + 5, by, kKnobW - 10, 2}, ui::kText);
+        }
+        std::snprintf(buf, sizeof(buf), "%d", effVal);
+        drawCenteredHd(r, buf, {kx, kKnobTrackY + kKnobTrackH + 4, kKnobW, 20}, false,
+                       modulated ? colors[k] : ui::kText);
       }
       drawCenteredHd(r, kLabels[k], {kx, kKnobTrackY + kKnobTrackH + 24, kKnobW, 28}, true,
                      internal ? colors[k] : ui::kDim);

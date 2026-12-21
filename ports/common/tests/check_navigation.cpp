@@ -771,6 +771,7 @@ void deckPanelTest() {
   require(app->perf().xyActive() && app->perf().heldCount() > 0, "Deck XY pad activates FX from GRID");
   deck.pointerUp(3, 1100, 550);
   require(!app->perf().xyActive() && app->perf().heldCount() == 0, "Deck XY pad up releases FX");
+  require(deck.xyX() == 150 && deck.xyY() == 203, "Deck XY pad touch release recenters crosshair");
 
   // Switch right module to KNOBS (1124..1270, 338..376) and drag CUT fader (knob 0) near top.
   require(deck.pointerDown(4, 1180, 355), "Deck KNOBS tab");
@@ -805,12 +806,32 @@ void deckPanelTest() {
   deck.rightStickAxis(0, 24000);
   deck.rightStickAxis(1, -24000);
   require(app->perf().xyActive() && app->perf().heldCount() > 0, "Right stick engages Deck XY PAD");
-  deck.rightStickClick();  // latch while deflected
+  const int lockedX = deck.xyX();
+  const int lockedY = deck.xyY();
+  deck.rightStickClick();  // lock while deflected
+  require(deck.xyLatched(), "R3 while deflected locks XY PAD");
+  // Stick returning through intermediate positions toward center and moving elsewhere must NOT shift locked XY.
+  deck.rightStickAxis(0, 12000);
+  deck.rightStickAxis(1, -12000);
   deck.rightStickAxis(0, 0);
   deck.rightStickAxis(1, 0);
-  require(app->perf().xyActive(), "R3 while deflected latches XY PAD");
-  deck.rightStickClick();  // unlatch at center
-  require(!app->perf().xyActive(), "R3 at center clears latched XY PAD");
+  deck.rightStickAxis(0, -28000);
+  deck.rightStickAxis(1, 28000);
+  require(app->perf().xyActive() && deck.xyX() == lockedX && deck.xyY() == lockedY,
+          "Locked XY PAD stays frozen when right stick returns or moves");
+  deck.rightStickAxis(0, 0);
+  deck.rightStickAxis(1, 0);
+  deck.rightStickClick();  // unlock
+  require(!app->perf().xyActive() && !deck.xyLatched(), "Second R3 unlocks XY PAD");
+  require(deck.xyX() == 150 && deck.xyY() == 203, "Unlocking XY PAD recenters crosshair");
+  // Quick flick and instant snap to center must also recenter crosshair.
+  deck.rightStickAxis(0, 32000);
+  deck.rightStickAxis(1, -32000);
+  require(deck.xyX() > 250 && deck.xyY() < 40, "Quick flick moves XY crosshair near corner");
+  deck.rightStickAxis(0, 0);
+  deck.rightStickAxis(1, 0);
+  require(!app->perf().xyActive() && deck.xyX() == 150 && deck.xyY() == 203,
+          "Releasing right stick snaps XY crosshair back to center");
   deck.rightStickClick();  // switch XY PAD -> KNOBS
   require(deck.rightMode() == brick::DeckPanel::RightMode::Knobs, "R3 switches XY PAD -> KNOBS");
   require(deck.selectedKnob() == 0, "Default selected knob is CUT (0)");
@@ -825,8 +846,19 @@ void deckPanelTest() {
   deck.rightStickAxis(1, 0);
   require(project->instruments[0].reso > 20, "Right stick vertical motion raises selected knob");
 
+  // KNOBS effective value reflects live FX automation (e.g. FLT) while playing.
+  project->instruments[0].cutoff = 100;
+  for (int s = 0; s < project->patterns[0].length; ++s) {
+    project->patterns[0].steps[0][s].fx[0] = {mt::Fx::FLT, 33};
+  }
+  bool modulated = false;
+  require(deck.effectiveKnobValue(0, &modulated) == 33 && modulated,
+          "Deck KNOBS reflects active FLT FX automation while playing");
+
   engine::postWait(engine::Cmd::Stop);
   app->tick();
+  require(deck.effectiveKnobValue(0, &modulated) == 100 && !modulated,
+          "Deck KNOBS returns to base instrument value when stopped");
 }
 }  // namespace
 

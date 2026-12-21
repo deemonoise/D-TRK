@@ -206,6 +206,7 @@ void Synth::reset() {
   memset(bypassLockMask_, 0, sizeof(bypassLockMask_));
   memset(bypassLfoMask_, 0, sizeof(bypassLfoMask_));
   memset(bypassAge_, 0, sizeof(bypassAge_));
+  memset(liveLockMask_, 0, sizeof(liveLockMask_));
   age_ = 0;
   nEv_ = 0;
   load_ = 0;
@@ -524,6 +525,28 @@ void Synth::resetArp(TrackRt& r) const {
   r.arpN = 0;
 }
 
+void Synth::setLiveLock(uint8_t track, int lockIdx, uint8_t val) {
+  if (track >= kTracks || lockIdx < 0 || lockIdx >= kLocks) return;
+  const uint8_t lv = val > 127 ? 127 : val;
+  liveLock_[track][lockIdx] = lv;
+  liveLockMask_[track] |= (1u << lockIdx);
+  stripDirty_ |= (1u << track);
+  const bool macro = lockIdx < kFmMacros;
+  for (auto& v : voices_) {
+    if (v.on && v.track == track && (!macro || v.heavy || v.syn || v.lofi)) {
+      v.lock[lockIdx] = lv;
+      v.lockMask |= (1u << lockIdx);
+      control(v, 0);
+    }
+  }
+}
+
+void Synth::clearLiveLock(uint8_t track, int lockIdx) {
+  if (track >= kTracks) return;
+  if (lockIdx < 0) liveLockMask_[track] = 0;
+  else if (lockIdx < kLocks) liveLockMask_[track] &= ~(1u << lockIdx);
+}
+
 void Synth::fx(uint8_t track, uint8_t cmd, uint8_t val) {
   TrackRt& r = rt_[track];
   if (cmd == kSynthClearLocks) {
@@ -655,7 +678,8 @@ void Synth::fx(uint8_t track, uint8_t cmd, uint8_t val) {
                     : cmd == static_cast<uint8_t>(Fx::SAT) ? kLockSat
                                                            : cmd - static_cast<uint8_t>(Fx::DCY);
       const bool macro = k < kFmMacros;
-      const uint8_t lv = val > 127 ? 127 : val;
+      uint8_t lv = val > 127 ? 127 : val;
+      if (track < kTracks && (liveLockMask_[track] & (1u << k))) lv = liveLock_[track][k];
       if (now) {
         for (auto& x : voices_)
           if (x.on && x.track == track && (!macro || x.heavy || x.syn || x.lofi)) {
@@ -1089,6 +1113,11 @@ void Synth::noteOn(uint8_t track, uint8_t note, uint8_t vel) {
   constexpr uint8_t kMacroBits = (1 << kFmMacros) - 1;
   v.lockMask = (heavy || synT || lofiT) ? r.lockMask : (r.lockMask & ~kMacroBits);
   for (int k = 0; k < kLocks; ++k) v.lock[k] = r.lock[k];
+  if (track < kTracks && liveLockMask_[track]) {
+    const uint32_t lm = (heavy || synT || lofiT) ? liveLockMask_[track] : (liveLockMask_[track] & ~kMacroBits);
+    v.lockMask |= lm;
+    for (int k = 0; k < kLocks; ++k) if (lm & (1u << k)) v.lock[k] = liveLock_[track][k];
+  }
   // A fresh note on a track with no other gated voice starts where it is panned (the strip snaps);
   // otherwise the strip ramps to a new pan (no click for the voices still sounding).
   if (!overlap) {

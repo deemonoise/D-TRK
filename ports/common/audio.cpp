@@ -112,6 +112,14 @@ void renderBlock() {
 
 namespace brick {
 mt::Synth& synth() { return *dsp; }
+void setLiveLock(uint8_t track, int lockIdx, uint8_t val) {
+  Guard guard(brick::projectMutex());
+  if (dsp) dsp->setLiveLock(track, lockIdx, val);
+}
+void clearLiveLock(uint8_t track, int lockIdx) {
+  Guard guard(brick::projectMutex());
+  if (dsp) dsp->clearLiveLock(track, lockIdx);
+}
 void setCapture(mt::RecCapture* c) {
   std::lock_guard<std::mutex> guard(captureMutex);
   capture = c;

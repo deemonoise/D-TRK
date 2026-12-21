@@ -40,6 +40,10 @@ class DeckPanel {
   RightMode rightMode() const { return rightMode_; }
   bool latch() const { return latch_; }
   int selectedKnob() const { return selectedKnob_; }
+  bool xyLatched() const { return xyLatched_; }
+  int xyX() const { return xyX_; }
+  int xyY() const { return xyY_; }
+  int effectiveKnobValue(int knobIdx, bool* modulated = nullptr) const;
 
  private:
   enum class Target : uint8_t { None, PerfPad, NotePad, Fill, Xfade, XyPad, Knob, Button };
@@ -62,6 +66,8 @@ class DeckPanel {
   int getKnobValue(int knobIdx) const;
   void setKnobFromY(int knobIdx, int ly);
   bool hasPointerXy() const;
+  bool hasPointerKnob(int knobIdx) const;
+  void clearLiveKnob(int knobIdx = -1);
   int padMidiNote(int padIdx) const;
   bool isPadHeldNote(int note) const;
   void ensureFonts(SDL_Renderer* r) const;
@@ -90,6 +96,12 @@ class DeckPanel {
   bool knobStickActive_ = false;
   float rStickKnobAccum_ = 0.f;
   uint32_t lastSyncMs_ = 0;
+  int liveKnobTrack_ = -1;
+  uint8_t liveKnobMask_ = 0;
+  uint8_t liveKnobVal_[4] = {};
+  bool liveKnobRecLatched_ = false;
+  uint32_t liveKnobRecLoop_ = 0;
+  bool rStickKnobMoving_ = false;
   std::array<PointerSlot, kMaxPointers> slots_{};
 };
 
