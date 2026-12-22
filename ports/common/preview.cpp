@@ -1,9 +1,13 @@
 #include <FS.h>
 #include <fcntl.h>
+#ifndef __SWITCH__
 #include <sys/mman.h>
+#endif
 #include <unistd.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <vector>
 
 #include "brick_runtime.h"
 #include "engine_native.h"
@@ -14,12 +18,20 @@ namespace {
 mt::WtAudition table;
 int16_t active[256], stage[256];
 uint8_t* mapped;
+#ifdef __SWITCH__
+std::vector<uint8_t> mappedBuf;
+#endif
 size_t mappedSize;
 mt::WavInfo wave;
 uint64_t phase;
 void stop() {
   table.stop();
+#ifdef __SWITCH__
+  mappedBuf.clear();
+  mappedBuf.shrink_to_fit();
+#else
   if (mapped) munmap(mapped, mappedSize);
+#endif
   mapped = nullptr;
   phase = 0;
 }
@@ -60,12 +72,25 @@ BankResult previewFile(const char* path, uint32_t* frames, uint32_t* rate) {
   if (e != mt::WavErr::Ok) return e == mt::WavErr::Unsupported ? BankResult::Unsupported : BankResult::NotWav;
   if (!wave.frames() || !wave.rate || uint64_t(wave.dataOffset) + wave.dataBytes > mappedSize)
     return BankResult::Truncated;
+#ifdef __SWITCH__
+  FILE* fp = std::fopen(fs::resolve(path).c_str(), "rb");
+  if (!fp) return BankResult::OpenFail;
+  mappedBuf.resize(mappedSize);
+  const bool ok = std::fread(mappedBuf.data(), 1, mappedSize, fp) == mappedSize;
+  std::fclose(fp);
+  if (!ok) {
+    mappedBuf.clear();
+    return BankResult::ReadFail;
+  }
+  mapped = mappedBuf.data();
+#else
   int fd = open(fs::resolve(path).c_str(), O_RDONLY);
   if (fd < 0) return BankResult::OpenFail;
   void* p = mmap(nullptr, mappedSize, PROT_READ, MAP_PRIVATE, fd, 0);
   close(fd);
   if (p == MAP_FAILED) return BankResult::NoMemory;
   mapped = static_cast<uint8_t*>(p);
+#endif
   if (frames) *frames = wave.frames();
   if (rate) *rate = wave.rate;
   return BankResult::Ok;

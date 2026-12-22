@@ -7,7 +7,7 @@ inline void* heap_caps_malloc(size_t n, int) { return std::malloc(n); }
 inline void* heap_caps_calloc(size_t n, size_t sz, int) { return std::calloc(n, sz); }
 inline void heap_caps_free(void* p) { std::free(p); }
 inline size_t heap_caps_get_free_size(int) {
-#ifdef _SC_AVPHYS_PAGES
+#if defined(_SC_AVPHYS_PAGES) && !defined(__SWITCH__)
   long pages = sysconf(_SC_AVPHYS_PAGES);
   return pages > 0 ? size_t(pages) * sysconf(_SC_PAGESIZE) : 0;
 #else

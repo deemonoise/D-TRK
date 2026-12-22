@@ -15,6 +15,7 @@
 #include "ui/app.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -23,9 +24,157 @@
 #include <fstream>
 #include <memory>
 #include <unistd.h>
+#ifdef __SWITCH__
+#include <malloc.h>
+#include <switch.h>
+#endif
 
 namespace {
 using B = brick::Button;
+#ifdef __SWITCH__
+// Native libnx audout backend at Switch's hardware 48 kHz rate on a dedicated core-2 thread.
+// Avoids switch-sdl2's audren 44.1 kHz rate/2-buffer glitches by rendering exact 441-frame
+// (10.000 ms @ 44.1 kHz) blocks and cubic-Hermite resampling 147:160 to 480 frames (10.000 ms @ 48 kHz).
+struct Device {
+  static constexpr int kBufCount = 4;
+  static constexpr int kOutFrames = 480;   // 10.000 ms @ 48000 Hz (2x Switch 5 ms hardware frames)
+  static constexpr int kInFrames = 441;    // 10.000 ms @ 44100 Hz (exact 441/480 = 147/160 ratio)
+  static constexpr size_t kDataBytes = kOutFrames * 2 * sizeof(int16_t);
+  static constexpr size_t kPageBytes = (kDataBytes + 0xfffu) & ~size_t(0xfffu);
+
+  brick::OutputGain volume;
+  AudioOutBuffer bufs_[kBufCount]{};
+  std::array<int16_t, (kInFrames + 3) * 2> inBuf_{};
+  Thread thread_{};
+  std::atomic<bool> running_{false};
+  std::atomic<bool> paused_{true};
+  bool audoutReady_ = false;
+  bool threadStarted_ = false;
+
+  static inline int16_t catmullRom(int16_t s0, int16_t s1, int16_t s2, int16_t s3, float t) {
+    const float y0 = static_cast<float>(s0);
+    const float y1 = static_cast<float>(s1);
+    const float y2 = static_cast<float>(s2);
+    const float y3 = static_cast<float>(s3);
+    const float a = -0.5f * y0 + 1.5f * y1 - 1.5f * y2 + 0.5f * y3;
+    const float b = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+    const float c = -0.5f * y0 + 0.5f * y2;
+    const float v = ((a * t + b) * t + c) * t + y1;
+    return static_cast<int16_t>(std::clamp(static_cast<int>(std::lround(v)), -32768, 32767));
+  }
+
+  void renderBlock(int16_t* out) {
+    // Slots [0..2] keep the last 3 stereo frames from the previous block for seamless cubic overlap.
+    brick::render(&inBuf_[3 * 2], kInFrames);
+    for (int j = 0; j < kOutFrames; ++j) {
+      const int num = j * 147;
+      const int idx = 1 + (num / 160);
+      const float t = static_cast<float>(num % 160) * (1.f / 160.f);
+      const int p0 = (idx - 1) * 2;
+      const int p1 = idx * 2;
+      const int p2 = (idx + 1) * 2;
+      const int p3 = (idx + 2) * 2;
+      out[j * 2] = catmullRom(inBuf_[p0], inBuf_[p1], inBuf_[p2], inBuf_[p3], t);
+      out[j * 2 + 1] = catmullRom(inBuf_[p0 + 1], inBuf_[p1 + 1], inBuf_[p2 + 1], inBuf_[p3 + 1], t);
+    }
+    // Carry the last 3 stereo frames [441, 442, 443] into [0, 1, 2] for the next block.
+    std::memcpy(inBuf_.data(), &inBuf_[kInFrames * 2], 3 * 2 * sizeof(int16_t));
+  }
+
+  static void threadMain(void* arg) {
+    auto* self = static_cast<Device*>(arg);
+    bool primed = false;
+    while (self->running_.load(std::memory_order_relaxed)) {
+      if (self->paused_.load(std::memory_order_relaxed)) {
+        svcSleepThread(5'000'000ULL);
+        continue;
+      }
+      if (!primed) {
+        for (int i = 0; i < kBufCount; ++i) {
+          self->renderBlock(static_cast<int16_t*>(self->bufs_[i].buffer));
+          audoutAppendAudioOutBuffer(&self->bufs_[i]);
+        }
+        primed = true;
+      }
+      AudioOutBuffer* released = nullptr;
+      u32 count = 0;
+      const Result rc = audoutWaitPlayFinish(&released, &count, 50'000'000ULL);
+      if (R_SUCCEEDED(rc) && count > 0 && released) {
+        self->renderBlock(static_cast<int16_t*>(released->buffer));
+        audoutAppendAudioOutBuffer(released);
+        while (self->running_.load(std::memory_order_relaxed) && !self->paused_.load(std::memory_order_relaxed)) {
+          AudioOutBuffer* extra = nullptr;
+          u32 extraCount = 0;
+          if (R_FAILED(audoutGetReleasedAudioOutBuffer(&extra, &extraCount)) || extraCount == 0 || !extra) break;
+          self->renderBlock(static_cast<int16_t*>(extra->buffer));
+          audoutAppendAudioOutBuffer(extra);
+        }
+      }
+    }
+  }
+
+  ~Device() {
+    running_.store(false, std::memory_order_relaxed);
+    if (threadStarted_) {
+      threadWaitForExit(&thread_);
+      threadClose(&thread_);
+      threadStarted_ = false;
+    }
+    if (audoutReady_) {
+      audoutStopAudioOut();
+      audoutExit();
+      audoutReady_ = false;
+    }
+    for (auto& b : bufs_) {
+      if (b.buffer) {
+        free(b.buffer);
+        b.buffer = nullptr;
+      }
+    }
+  }
+
+  bool open() {
+    if (R_FAILED(audoutInitialize())) {
+      SDL_SetError("audoutInitialize failed");
+      return false;
+    }
+    audoutReady_ = true;
+    if (R_FAILED(audoutStartAudioOut())) {
+      SDL_SetError("audoutStartAudioOut failed");
+      return false;
+    }
+    for (int i = 0; i < kBufCount; ++i) {
+      void* mem = memalign(0x1000, kPageBytes);
+      if (!mem) {
+        SDL_SetError("Audio buffer allocation failed");
+        return false;
+      }
+      std::memset(mem, 0, kPageBytes);
+      bufs_[i].next = nullptr;
+      bufs_[i].buffer = mem;
+      bufs_[i].buffer_size = kPageBytes;
+      bufs_[i].data_size = kDataBytes;
+      bufs_[i].data_offset = 0;
+    }
+    inBuf_.fill(0);
+    running_.store(true, std::memory_order_relaxed);
+    paused_.store(true, std::memory_order_relaxed);
+    if (R_FAILED(threadCreate(&thread_, threadMain, this, nullptr, 0x20000, 0x2B, 2))) {
+      SDL_SetError("Audio thread creation failed");
+      return false;
+    }
+    if (R_FAILED(threadStart(&thread_))) {
+      threadClose(&thread_);
+      SDL_SetError("Audio thread start failed");
+      return false;
+    }
+    threadStarted_ = true;
+    return true;
+  }
+
+  void pause(bool p) { paused_.store(p, std::memory_order_relaxed); }
+};
+#else
 void audioCallback(void* context, Uint8* data, int bytes) {
   auto* samples = reinterpret_cast<int16_t*>(data);
   const int frames = bytes / (2 * sizeof(int16_t));
@@ -53,14 +202,20 @@ struct Device {
     id = SDL_OpenAudioDevice(nullptr, 0, &wanted, nullptr, 0);
     return id != 0;
   }
+  void pause(bool p) { SDL_PauseAudioDevice(id, p ? 1 : 0); }
 };
+#endif
 struct Scratch {
   std::filesystem::path path;
   bool open() {
+#ifdef __SWITCH__
+    return false;
+#else
     auto pattern = (std::filesystem::temp_directory_path() / "d-trk-check-XXXXXX").string();
     if (!mkdtemp(pattern.data())) return false;
     path = pattern;
     return setenv("DTRK_DATA", pattern.c_str(), 1) == 0 && SDL_setenv("DTRK_DATA", pattern.c_str(), 1) == 0;
+#endif
   }
   ~Scratch() {
     if (!path.empty()) {
@@ -348,14 +503,14 @@ bool verify(brick::Controls& controls, ui::App& app, Device& device, LGFX& lcd) 
   tap(B::Start);
   if (!engine::status().playing || !producesAudio()) return fail("reloaded pattern audio");
   const auto before = engine::nowUs();
-  SDL_PauseAudioDevice(device.id, 0);
+  device.pause(false);
   tap(B::R1);
   app.tick();
   SDL_Delay(120);
   tap(B::L1);
   app.tick();
   SDL_Delay(120);
-  SDL_PauseAudioDevice(device.id, 1);
+  device.pause(true);
   if (engine::nowUs() == before || !engine::status().playing || app.tab() != ui::Tab::Grid)
     return fail("SDL output callback during navigation");
   std::printf("SDL %s output advances while changing screens\n", SDL_GetCurrentAudioDriver());
@@ -623,7 +778,11 @@ bool detectDeckCanvas(int cliDeck) {
   }
   if (const char* dev = SDL_getenv("DTRK_DEVICE"); dev && std::strcmp(dev, "steamdeck") == 0) return true;
   if (const char* sd = SDL_getenv("SteamDeck"); sd && std::strcmp(sd, "1") == 0) return true;
+#ifdef __SWITCH__
+  return true;
+#else
   return false;
+#endif
 }
 int run(bool test, bool fullscreen, bool headless, bool deckCanvas) {
   Scratch scratch;
@@ -689,7 +848,7 @@ int run(bool test, bool fullscreen, bool headless, bool deckCanvas) {
     }
     return verify(controls, *app, device, lcd) ? 0 : 1;
   }
-  SDL_PauseAudioDevice(device.id, 0);
+  device.pause(false);
   lcd.enableGamescopeMultitouch();
   const uint32_t touchReassertAt = SDL_GetTicks() + 1500;
   bool touchReasserted = false;
@@ -734,7 +893,11 @@ int run(bool test, bool fullscreen, bool headless, bool deckCanvas) {
       app->tick();
     }
   };
+#ifdef __SWITCH__
+  while (!controls.exiting() && appletMainLoop()) {
+#else
   while (!controls.exiting()) {
+#endif
     SDL_Event e;
     while (!controls.exiting() && SDL_PollEvent(&e)) {
       if (e.type == SDL_KEYDOWN && !e.key.repeat) {
@@ -884,6 +1047,10 @@ int run(bool test, bool fullscreen, bool headless, bool deckCanvas) {
 }
 }  // namespace
 int main(int argc, char** argv) {
+#ifdef __SWITCH__
+  psmInitialize();
+  SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+#endif
   bool test = false, fullscreen = true;
   int cliDeck = 0;
   for (int i = 1; i < argc; ++i) {
@@ -906,7 +1073,11 @@ int main(int argc, char** argv) {
     SDL_setenv("DTRK_MIDI_OUT", "/dev/null", 1);
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 0);
   }
+#ifdef __SWITCH__
+  Uint32 subsystems = SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER;
+#else
   Uint32 subsystems = SDL_INIT_AUDIO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER;
+#endif
   if (!headless) subsystems |= SDL_INIT_VIDEO;
   if (SDL_Init(subsystems) != 0) {
     SDL_Log("%s", SDL_GetError());
@@ -914,5 +1085,8 @@ int main(int argc, char** argv) {
   }
   int result = run(test, fullscreen, headless, detectDeckCanvas(cliDeck));
   SDL_Quit();
+#ifdef __SWITCH__
+  psmExit();
+#endif
   return result;
 }

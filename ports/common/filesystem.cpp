@@ -15,19 +15,31 @@ bool below(const fs::disk::path& base, const fs::disk::path& path) {
 namespace fs {
 disk::path root() {
   const char* env = getenv("DTRK_DATA");
+#ifdef __SWITCH__
+  return disk::path(env && *env ? env : "/switch/d-trk/userdata");
+#else
   return disk::absolute(env && *env ? env : "dtrk-data");
+#endif
 }
 disk::path resolve(const char* path) {
   if (!path || !*path) return {};
   auto relative = disk::path(path).relative_path();
   for (const auto& part : relative)
     if (part == "..") return {};
+#ifdef __SWITCH__
+  auto base = root().lexically_normal();
+  if (relative.empty()) return base;
+  auto dest = (base / relative).lexically_normal();
+  if (!below(base, dest) && dest != base) return {};
+  return dest;
+#else
   std::error_code ec;
   auto base = disk::weakly_canonical(root(), ec);
   if (ec) return {};
   auto dest = disk::weakly_canonical(root() / relative, ec);
   if (ec || !below(base, dest)) return {};
   return dest;
+#endif
 }
 File::File(disk::path path, const char* mode) : path_(std::move(path)), name_(path_.filename().string()) {
   std::error_code ec;

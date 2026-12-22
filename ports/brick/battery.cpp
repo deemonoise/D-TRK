@@ -1,6 +1,10 @@
 #include "brick_battery.h"
 #include "rg351v/port_profile.h"
 
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
+
 #include <charconv>
 #include <cstdio>
 #include <filesystem>
@@ -67,6 +71,24 @@ BatteryState readGenericLinux(const std::string& root) {
 
 BatteryState readBattery(const std::string& root) {
   BatteryState out;
+#ifdef __SWITCH__
+  (void)root;
+  u32 pct = 0;
+  if (R_SUCCEEDED(psmGetBatteryChargePercentage(&pct))) {
+    out.capacity = static_cast<int>(pct <= 100 ? pct : 100);
+  }
+  PsmChargerType charger = PsmChargerType_Unconnected;
+  if (R_SUCCEEDED(psmGetChargerType(&charger))) {
+    const bool plugged = charger != PsmChargerType_Unconnected;
+    out.usb = plugged ? UsbPower::Online : UsbPower::Offline;
+    if (plugged) {
+      out.status = (out.capacity >= 100) ? ChargeStatus::Full : ChargeStatus::Charging;
+    } else {
+      out.status = ChargeStatus::Discharging;
+    }
+  }
+  return out;
+#else
   const bool arkos = rg351v::selected();
   std::error_code ec;
   const std::string knownBat = root + (arkos ? "/battery" : "/axp2202-battery");
@@ -85,6 +107,7 @@ BatteryState readBattery(const std::string& root) {
   out.capacity = readPercent(battery + "capacity");
   out.status = parseStatus(readLine(battery + "status"));
   return out;
+#endif
 }
 
 bool BatteryCache::update(const BatteryState& sample, uint32_t now) {

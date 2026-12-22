@@ -43,7 +43,9 @@ const char* firmwareRev() {
     if (std::strcmp(dev, "linux-x64") == 0) return "D-TRK Linux x64";
   }
   if (rg351v::selected()) return "D-TRK RG351V";
-#if defined(__x86_64__) || defined(_M_X64)
+#if defined(__SWITCH__)
+  return "D-TRK Switch";
+#elif defined(__x86_64__) || defined(_M_X64)
   if (std::getenv("SteamDeck")) return "D-TRK Steam Deck";
   return "D-TRK Linux x64";
 #else

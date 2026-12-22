@@ -1,5 +1,12 @@
 #include "output_gain.h"
 
+#ifdef __SWITCH__
+namespace brick {
+OutputGain::~OutputGain() {}
+bool OutputGain::open(const char*) { return true; }
+void OutputGain::apply(int16_t*, size_t) const {}
+}  // namespace brick
+#else
 #include <algorithm>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -43,3 +50,4 @@ void OutputGain::apply(int16_t* samples, size_t frames) const {
   }
 }
 }  // namespace brick
+#endif

@@ -1,3 +1,4 @@
+#ifndef __SWITCH__
 #include <arpa/inet.h>
 #include <cerrno>
 #include <fcntl.h>
@@ -7,12 +8,17 @@
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
 
 #include "rg351v/port_profile.h"
 #include "ui/app.h"
 #include "ui/wifi_dialog.h"
 
 namespace {
+#ifdef __SWITCH__
+std::string localAddress() { return {}; }
+bool listening(const char*, uint16_t) { return false; }
+#else
 std::string localAddress() {
   ifaddrs* interfaces = nullptr;
   if (getifaddrs(&interfaces)) return {};
@@ -52,6 +58,7 @@ bool listening(const char* ip, uint16_t port) {
   close(fd);
   return ok;
 }
+#endif
 }  // namespace
 namespace ui {
 bool WifiDialog::open() {
@@ -80,9 +87,18 @@ void WifiDialog::onTouch(const TouchEvent& ev) {
   if (ev.type == TouchType::Tap) close();
 }
 void WifiDialog::draw(LGFX_Sprite& s, int y) {
-  auto ip = localAddress();
   s.fillRect(0, y, kScreenW, kAreaH, kBg);
   s.setTextColor(kText);
+#ifdef __SWITCH__
+  s.drawString("NINTENDO SWITCH FILES", 12, y + 12);
+  s.drawString("Transfer projects & WAVs via DBI MTP,", 12, y + 52);
+  s.drawString("Hekate USB Mass Storage, or FTPD.", 12, y + 76);
+  s.drawString("Data: sdmc:/switch/d-trk/userdata/", 12, y + 120);
+  s.drawString("App:  sdmc:/switch/d-trk/d-trk.nro", 12, y + 148);
+  s.drawString("A / B  Back", 12, y + 212);
+  return;
+#else
+  auto ip = localAddress();
   if (rg351v::selected()) {
     s.drawString("ARKOS FILE TRANSFER", 12, y + 12);
     s.drawString((ip.empty() ? "Offline - connect in ArkOS Options" : "IP  " + ip).c_str(), 12, y + 52);
@@ -109,5 +125,6 @@ void WifiDialog::draw(LGFX_Sprite& s, int y) {
   s.drawString("Projects and audio: saves/d-trk/", 12, y + 124);
   s.drawString("App: roms/ports/d-trk/", 12, y + 152);
   s.drawString("A / B  Back", 12, y + 212);
+#endif
 }
 }  // namespace ui

@@ -1,7 +1,9 @@
 #include <FS.h>
 #include <fcntl.h>
+#ifndef __SWITCH__
 #include <sys/file.h>
 #include <sys/mman.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -71,7 +73,10 @@ class Disk final : public mt::BankDisk {
   }
   bool closeWrite() override {
     if (!writer.f) return true;
-    bool ok = fflush(writer.f) == 0 && fsync(fileno(writer.f)) == 0;
+    bool ok = fflush(writer.f) == 0;
+#ifndef __SWITCH__
+    ok = ok && fsync(fileno(writer.f)) == 0;
+#endif
     if (fclose(writer.f)) ok = false;
     writer.f = nullptr;
     return ok;
@@ -82,6 +87,40 @@ class Disk final : public mt::BankDisk {
   bool rename(const char* a, const char* b) override { return fs.rename(a, b); }
 } card;
 
+#ifdef __SWITCH__
+// Horizon OS has no POSIX file mmap. Keep a 32 MB in-memory sample/wavetable bank (fits comfortably
+// even in Applet Mode while projects and WAV exports still persist on sdmc:/switch/d-trk/userdata).
+class Cache final : public mt::BankFlash {
+  static constexpr uint32_t bytes = 32u << 20;
+  std::vector<uint8_t> mem_;
+
+ public:
+  bool init() {
+    if (!mem_.empty()) return true;
+    std::error_code ec;
+    std::filesystem::create_directories(fs::root(), ec);
+    mem_.assign(bytes, 0xFF);
+    return !mem_.empty();
+  }
+  uint32_t size() const override { return mem_.empty() ? 0 : bytes; }
+  const uint8_t* mapped() const override { return mem_.empty() ? nullptr : mem_.data(); }
+  bool read(uint32_t off, void* buf, uint32_t n) override {
+    if (mem_.empty() || uint64_t(off) + n > bytes) return false;
+    std::memcpy(buf, mem_.data() + off, n);
+    return true;
+  }
+  bool erase(uint32_t off, uint32_t n) override {
+    if (mem_.empty() || uint64_t(off) + n > bytes) return false;
+    std::memset(mem_.data() + off, 0xFF, n);
+    return true;
+  }
+  bool write(uint32_t off, const void* buf, uint32_t n) override {
+    if (mem_.empty() || uint64_t(off) + n > bytes) return false;
+    std::memcpy(mem_.data() + off, buf, n);
+    return true;
+  }
+} cache;
+#else
 // MAP_SHARED gives the DSP stable, read-only sample pointers. All writes go via pwrite so
 // a full SD card returns a normal import error rather than a SIGBUS on a dirty mapped page.
 class Cache final : public mt::BankFlash {
@@ -126,6 +165,7 @@ class Cache final : public mt::BankFlash {
     return off >= mt::kBankHeader || fsync(fd) == 0;
   }
 } cache;
+#endif
 mt::SampleBank samples(cache);
 std::unique_ptr<mt::BankSampleSource> source;
 std::unique_ptr<mt::BankWtSource> waves;

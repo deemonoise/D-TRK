@@ -39,7 +39,11 @@ class LGFX {
   void writeCommand(int command) { idleColor_ = command == 0x39; }
   static constexpr int width = 480, height = 320;
   static constexpr int hdWidth = 960, hdHeight = 640;
+#ifdef __SWITCH__
+  static constexpr int deckWidth = 1280, deckHeight = 720;
+#else
   static constexpr int deckWidth = 1280, deckHeight = 800;
+#endif
   static constexpr int sharpWidth = rg35xxsp::kDisplayWidth, sharpHeight = rg35xxsp::kRasterHeight;
   bool sharpText() const { return sharpTexture_ != nullptr; }
   bool hdText() const { return hdTexture_ != nullptr; }

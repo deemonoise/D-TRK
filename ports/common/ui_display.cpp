@@ -42,7 +42,7 @@ bool wantHdText(bool deckCanvas, bool sharpRequested, SDL_Renderer* renderer) {
   }
   if (deckCanvas) return true;
   if (sharpRequested && spDisplaySize(renderer)) return false;
-#if defined(__x86_64__) || defined(_M_X64) || defined(__APPLE__)
+#if defined(__x86_64__) || defined(_M_X64) || defined(__APPLE__) || defined(__SWITCH__)
   return true;
 #else
   return false;
@@ -153,8 +153,13 @@ void LGFX::enableGamescopeMultitouch() {
 }
 SDL_Rect LGFX::trackerRect() const {
   if (!deckCanvas_) return {0, 0, width, height};
+#ifdef __SWITCH__
+  if (deckPanels_) return {0, 0, 900, 600};
+  return {100, 0, 1080, 720};
+#else
   if (deckPanels_) return {0, 0, 960, 640};
   return {40, 0, 1200, 800};
+#endif
 }
 bool LGFX::windowToLogical(float normX, float normY, int& lx, int& ly) const {
   const int logW = deckCanvas_ ? deckWidth : width;

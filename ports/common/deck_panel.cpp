@@ -20,6 +20,56 @@
 namespace brick {
 namespace {
 
+#ifdef __SWITCH__
+// Nintendo Switch 16:9 (1280x720) Studio Deck layout.
+constexpr int kMainW = 900;
+constexpr int kMainH = 600;
+constexpr int kDeckW = LGFX::deckWidth;
+constexpr int kDeckH = LGFX::deckHeight;
+
+// Fullscreen return pill in the right 100px letterbox strip (x: 1180..1280).
+constexpr SDL_Rect kDeckReturnRect{1206, 270, 66, 180};
+
+// Right column layout (x: 900..1280, y: 0..720).
+constexpr int kRightX = 900;
+constexpr int kBtnCol0 = 910, kBtnCol1 = 1094;
+constexpr int kBtnW = 176, kBtnH = 48, kBtnGapY = 6, kBtnTopY = 8;
+
+constexpr SDL_Rect kBtnPlay{kBtnCol0, kBtnTopY, kBtnW, kBtnH};
+constexpr SDL_Rect kBtnRec{kBtnCol1, kBtnTopY, kBtnW, kBtnH};
+constexpr SDL_Rect kBtnFill{kBtnCol0, kBtnTopY + (kBtnH + kBtnGapY), kBtnW, kBtnH};
+constexpr SDL_Rect kBtnUndo{kBtnCol1, kBtnTopY + (kBtnH + kBtnGapY), kBtnW, kBtnH};
+constexpr SDL_Rect kBtnLatch{kBtnCol0, kBtnTopY + 2 * (kBtnH + kBtnGapY), kBtnW, kBtnH};
+constexpr SDL_Rect kBtnFull{kBtnCol1, kBtnTopY + 2 * (kBtnH + kBtnGapY), kBtnW, kBtnH};
+
+// Scene crossfader block (y: 172..262).
+constexpr SDL_Rect kSceneABtn{910, 172, 76, 32};
+constexpr SDL_Rect kSceneBBtn{1194, 172, 76, 32};
+constexpr SDL_Rect kXfadeTrack{910, 210, 360, 52};
+constexpr int kXfadeInnerX0 = 924, kXfadeInnerX1 = 1256;
+
+// Lower right module (y: 270..712).
+constexpr SDL_Rect kTabXy{910, 270, 176, 34};
+constexpr SDL_Rect kTabKnobs{1094, 270, 176, 34};
+constexpr SDL_Rect kModBox{910, 310, 360, 402};
+
+// Knob fader geometry inside kModBox.
+constexpr int kKnobCount = 4;
+constexpr int kKnobX0 = 923, kKnobPitch = 86, kKnobW = 76;
+constexpr int kKnobTrackY = 352, kKnobTrackH = 298;
+
+// Bottom bar layout (x: 0..900, y: 600..720).
+constexpr int kBotY = kMainH;
+constexpr SDL_Rect kModePerf{8, kBotY + 4, 92, 28};
+constexpr SDL_Rect kModeMute{106, kBotY + 4, 92, 28};
+constexpr SDL_Rect kModePads{204, kBotY + 4, 92, 28};
+
+constexpr int kBotStatusX = 308, kBotStatusY = kBotY + 9;
+constexpr SDL_Rect kCtxRight0{684, kBotY + 4, 100, 28};
+constexpr SDL_Rect kCtxRight1{792, kBotY + 4, 100, 28};
+
+constexpr int kPadX0 = 8, kPadPitch = 111, kPadW = 105, kPadY = kBotY + 36, kPadH = 78;
+#else
 constexpr int kMainW = 960;
 constexpr int kMainH = 640;
 constexpr int kDeckW = LGFX::deckWidth;
@@ -62,10 +112,12 @@ constexpr SDL_Rect kModePerf{8, kBotY + 6, 98, 34};
 constexpr SDL_Rect kModeMute{114, kBotY + 6, 98, 34};
 constexpr SDL_Rect kModePads{220, kBotY + 6, 98, 34};
 
+constexpr int kBotStatusX = 336, kBotStatusY = kBotY + 13;
 constexpr SDL_Rect kCtxRight0{740, kBotY + 6, 102, 34};
 constexpr SDL_Rect kCtxRight1{850, kBotY + 6, 102, 34};
 
 constexpr int kPadX0 = 8, kPadPitch = 119, kPadW = 111, kPadY = kBotY + 46, kPadH = 106;
+#endif
 
 bool hit(const SDL_Rect& r, int x, int y) {
   return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
@@ -1148,11 +1200,11 @@ void DeckPanel::draw(SDL_Renderer* r, bool panelsVisible) const {
 
   const int curTr = app_.curTrack();
   if (bottomMode_ == BottomMode::Perf) {
-    drawTextHd(r, st.playing ? "HOLD OR LATCH FX (MULTITOUCH)" : "PRESS PLAY FOR PERF FX", 336, kBotY + 13, false,
-               ui::kDim);
+    drawTextHd(r, st.playing ? "HOLD OR LATCH FX (MULTITOUCH)" : "PRESS PLAY FOR PERF FX", kBotStatusX, kBotStatusY,
+               false, ui::kDim);
     drawTab(kCtxRight1, "CLEAR", app_.perf().heldCount() > 0);
   } else if (bottomMode_ == BottomMode::Mute) {
-    drawTextHd(r, muteSoloMode_ ? "TAP PAD TO SOLO TRACK" : "TAP PAD TO MUTE TRACK", 336, kBotY + 13, false,
+    drawTextHd(r, muteSoloMode_ ? "TAP PAD TO SOLO TRACK" : "TAP PAD TO MUTE TRACK", kBotStatusX, kBotStatusY, false,
                ui::kDim);
     drawTab(kCtxRight0, muteBank2_ ? "TRK 9-16" : "TRK 1-8", muteBank2_);
     drawTab(kCtxRight1, muteSoloMode_ ? "MODE:SOLO" : "MODE:MUTE", muteSoloMode_);
@@ -1161,14 +1213,14 @@ void DeckPanel::draw(SDL_Renderer* r, bool panelsVisible) const {
                        p.instruments[p.tracks[curTr].instr % mt::kInstruments].type == mt::InstrType::Kit;
     if (isKit) {
       std::snprintf(buf, sizeof(buf), "T%d KIT  %s", curTr + 1, kitBank2_ ? "LANES 9-16" : "LANES 1-8");
-      drawTextHd(r, buf, 336, kBotY + 13, false, ui::kCursor);
+      drawTextHd(r, buf, kBotStatusX, kBotStatusY, false, ui::kCursor);
       drawTab(kCtxRight1, kitBank2_ ? "PAD 9-16" : "PAD 1-8", kitBank2_);
     } else {
       char rootTxt[4];
       mt::noteName(static_cast<uint8_t>(std::clamp(padOctave_ * 12 + p.scaleRoot, 0, 127)), rootTxt);
       std::snprintf(buf, sizeof(buf), "T%d %s %s", curTr + 1, rootTxt,
                     mt::scaleName(static_cast<mt::ScaleType>(p.scaleType)));
-      drawTextHd(r, buf, 336, kBotY + 13, false, ui::kCursor);
+      drawTextHd(r, buf, kBotStatusX, kBotStatusY, false, ui::kCursor);
       drawTab(kCtxRight0, "OCT -", false);
       drawTab(kCtxRight1, "OCT +", false);
     }
@@ -1185,6 +1237,18 @@ void DeckPanel::draw(SDL_Renderer* r, bool panelsVisible) const {
       fillRoundedRect(r, pr, 10, held ? ui::kYellow : ui::kBeatBg);
       drawRoundedBorder(r, pr, 10, held ? ui::kYellow : (assigned ? ui::kCursor : ui::kDim), held ? 2 : 1);
       std::snprintf(buf, sizeof(buf), "%d", i + 1);
+#ifdef __SWITCH__
+      drawTextHd(r, buf, pr.x + 8, pr.y + 4, false, held ? ui::kBg : ui::kDim);
+      if (latched) drawTextHd(r, "LOCK", pr.x + pr.w - 42, pr.y + 4, false, held ? ui::kBg : ui::kYellow);
+      const char* name = assigned ? mt::perfShort(fx) : "---";
+      drawCenteredHd(r, name, pr, true, held ? ui::kBg : (assigned ? ui::kText : ui::kDim), 0);
+      if (assigned) {
+        char val[12];
+        const int depth = held ? app_.perf().stack().depth(fx) : p.perfDepth[i];
+        mt::perfValue(fx, depth, val, sizeof(val));
+        drawCenteredHd(r, val, {pr.x, pr.y + pr.h - 21, pr.w, 18}, false, held ? ui::kBg : ui::kDim);
+      }
+#else
       drawTextHd(r, buf, pr.x + 10, pr.y + 6, false, held ? ui::kBg : ui::kDim);
       if (latched) drawTextHd(r, "LOCK", pr.x + pr.w - 44, pr.y + 6, false, held ? ui::kBg : ui::kYellow);
       const char* name = assigned ? mt::perfShort(fx) : "---";
@@ -1195,6 +1259,7 @@ void DeckPanel::draw(SDL_Renderer* r, bool panelsVisible) const {
         mt::perfValue(fx, depth, val, sizeof(val));
         drawCenteredHd(r, val, {pr.x, pr.y + pr.h - 26, pr.w, 22}, false, held ? ui::kBg : ui::kDim);
       }
+#endif
     } else if (bottomMode_ == BottomMode::Mute) {
       const int tr = (muteBank2_ ? 8 : 0) + i;
       const mt::TrackCfg& tc = p.tracks[tr];
@@ -1211,10 +1276,17 @@ void DeckPanel::draw(SDL_Renderer* r, bool panelsVisible) const {
       fillRoundedRect(r, pr, 10, bg);
       drawRoundedBorder(r, pr, 10, isCur ? ui::kCyan : ui::kDim, isCur ? 2 : 1);
       std::snprintf(buf, sizeof(buf), "T%d", tr + 1);
+#ifdef __SWITCH__
+      drawCenteredHd(r, buf, {pr.x, pr.y + 4, pr.w, 26}, true, fg);
+      drawCenteredHd(r, tc.name, {pr.x, pr.y + 32, pr.w, 20}, false, fg);
+      const char* state = tc.solo ? "SOLO" : (tc.mute ? "MUTE" : "ON");
+      drawCenteredHd(r, state, {pr.x, pr.y + pr.h - 22, pr.w, 20}, false, tc.solo || tc.mute ? fg : ui::kGreen);
+#else
       drawCenteredHd(r, buf, {pr.x, pr.y + 8, pr.w, 32}, true, fg);
       drawCenteredHd(r, tc.name, {pr.x, pr.y + 44, pr.w, 24}, false, fg);
       const char* state = tc.solo ? "SOLO" : (tc.mute ? "MUTE" : "ON");
       drawCenteredHd(r, state, {pr.x, pr.y + pr.h - 28, pr.w, 22}, false, tc.solo || tc.mute ? fg : ui::kGreen);
+#endif
     } else {
       const int note = padMidiNote(i);
       const bool held = isPadHeldNote(note);

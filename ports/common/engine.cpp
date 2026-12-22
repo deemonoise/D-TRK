@@ -1,7 +1,9 @@
 #include "engine/engine.h"
 
 #include <fcntl.h>
+#ifndef __SWITCH__
 #include <glob.h>
+#endif
 #include <unistd.h>
 
 #include <algorithm>
@@ -43,6 +45,9 @@ struct Router final : mt::MidiSink {
   void openOut() {
     if (fd >= 0) close(fd);
     fd = -1;
+#ifdef __SWITCH__
+    return;
+#else
     if (const char* path = std::getenv("DTRK_MIDI_OUT")) {
       fd = open(path, O_WRONLY | O_NONBLOCK);
       return;
@@ -54,6 +59,7 @@ struct Router final : mt::MidiSink {
     if (glob("/dev/snd/midiC*D*", 0, nullptr, &paths) == 0)
       for (size_t i = 0; i < paths.gl_pathc && fd < 0; ++i) fd = open(paths.gl_pathv[i], O_WRONLY | O_NONBLOCK);
     globfree(&paths);
+#endif
   }
   void send(const uint8_t* b, uint8_t n) override {
     if (hw::ble::outReady())
