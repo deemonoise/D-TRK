@@ -67,8 +67,12 @@ void App::begin(LGFX* lcd, mt::Project* p) {
   applyTheme(theme_);
   const int asv = storage::loadSetting("autosave", 5);
   autosaveMin_ = savedAutosaveMin_ = asv <= 60 ? asv : 5;
+#ifdef DTRK_BRICK_OS
+  phones_ = savedPhones_ = 100;  // Hardware ALSA DAC controls volume; keep PCM stream at unity 100%.
+#else
   const int ph = storage::loadSetting("phones", 100);
   phones_ = savedPhones_ = ph <= 100 ? ph : 100;
+#endif
   audio::setPhones(static_cast<uint8_t>(phones_));
   preview_ = savedPreview_ = storage::loadSetting("preview", 1) != 0;
   midiRecHold_ = savedMidiRecHold_ = storage::loadSetting("midihold", 0) != 0;
@@ -199,6 +203,9 @@ void App::openBrickXyPad() {
 }
 
 void App::closeBrickPerfOverlay() {
+#ifdef DTRK_BRICK_OS
+  if (brickPerfFnLocked_) return;
+#endif
   const bool wasOpen = brickPerfPad_ || perf_.xy();
   if (!wasOpen) return;
   perf_.setOn(false);
@@ -464,14 +471,26 @@ void App::deckAllOff() {
 
 void App::drawBrickPerfPad(LGFX_Sprite& s, int y0, int h) {
   s.fillRect(0, y0, kScreenW, h, kBg);
-  // Header: bank indicator + live crossfader bar.
+  // Header: bank indicator, optional Fn-lock badge, and live crossfader bar.
   char hdr[40];
   snprintf(hdr, sizeof(hdr), "PERF PAD  %s", brickPerfBank2_ ? "[5-8]" : "[1-4]");
   s.setTextColor(kYellow);
   s.drawString(hdr, 6, y0 + 4);
+  int startX = 150;
+#ifdef DTRK_BRICK_OS
+  if (brickPerfFnLocked_) {
+    constexpr const char* kFnTag = "FN LOCK";
+    const int bx = 6 + static_cast<int>(strlen(hdr)) * kCharW + 10;
+    const int bw = static_cast<int>(strlen(kFnTag)) * kCharW + 8;
+    s.fillRect(bx, y0 + 3, bw, kCharH + 1, kYellow);
+    s.setTextColor(kBg);
+    s.drawString(kFnTag, bx + 4, y0 + 4);
+    startX = bx + bw + 10;
+  }
+#endif
   if (!status_.playing) {
     s.setTextColor(kRed);
-    s.drawString("PRESS START", 150, y0 + 4);
+    s.drawString("PRESS START", startX, y0 + 4);
   }
   char xf[24];
   snprintf(xf, sizeof(xf), "A%d X%-3u B%d", p_->sceneA + 1, p_->xfade, p_->sceneB + 1);
@@ -531,7 +550,13 @@ void App::drawBrickPerfPad(LGFX_Sprite& s, int y0, int h) {
   }
 
   // Footer control legend.
+#ifdef DTRK_BRICK_OS
+  const char* foot = brickPerfFnLocked_
+                         ? "A/B/X/Y:FX  SEL:LATCH  L2:BANK  R2:XY  FN:EXIT"
+                         : "A/B/X/Y:FX SEL:LATCH L2:BANK R2:XY SEL+L2:EXIT";
+#else
   const char* foot = "A/B/X/Y:FX SEL:LATCH L2:BANK R2:XY SEL+L2:EXIT";
+#endif
   s.setTextColor(kDim);
   s.drawString(foot, (kScreenW - static_cast<int>(strlen(foot)) * kCharW) / 2, y0 + h - kCharH - 4);
 }
@@ -545,6 +570,68 @@ void App::requestQuit() {
   menu_.open("UNSAVED CHANGES", choices, 2, [this](int choice) { quitConfirmed_ = choice == 1; });
   invalidate();
 }
+
+#ifdef DTRK_BRICK_OS
+void App::toggleBrickOsRecorder() {
+  if (brickPerfFnLocked_) return;
+  if (tab_ == Tab::Mix && rec_.shownIn(RecDialog::Mode::Sd)) {
+    if (menu_.isOpen()) menu_.close();
+    rec_.hide();
+    onBrickOsRecClosed();
+    invalidate();
+    return;
+  }
+  if (brickOverlayActive()) return;
+  menu_.close();
+  brickOsRecPrevTab_ = tab_;
+  brickOsRecFromF1_ = true;
+  setTab(Tab::Mix);
+  track_.openRec();
+  invalidate();
+}
+
+void App::onBrickOsRecClosed() {
+  if (!brickOsRecFromF1_) return;
+  const Tab back = brickOsRecPrevTab_;
+  brickOsRecFromF1_ = false;
+  if (back != tab_) setTab(back);
+  invalidate();
+}
+
+void App::toggleBrickOsPerf() {
+  if (brickPerfFnLocked_) return;
+  if (brickPerfPadActive() || brickXyPadActive()) {
+    closeBrickPerfOverlay();
+    if (brickOsPerfPrevTab_ != tab_) setTab(brickOsPerfPrevTab_);
+    invalidate();
+    return;
+  }
+  if (brickOverlayActive()) return;
+  brickOsPerfPrevTab_ = tab_;
+  openBrickPerfPad();
+  invalidate();
+}
+
+void App::setBrickPerfFnLocked(bool on) {
+  if (on) {
+    if (!brickPerfPadActive() && !brickXyPadActive()) {
+      brickOsPerfPrevTab_ = brickOsRecFromF1_ ? brickOsRecPrevTab_ : tab_;
+    }
+    brickOsRecFromF1_ = false;
+    menu_.close();
+    if (rec_.shownIn(RecDialog::Mode::Sd)) rec_.hide();
+    brickPerfFnLocked_ = true;
+    openBrickPerfPad();
+    invalidate();
+  } else {
+    if (!brickPerfFnLocked_) return;
+    brickPerfFnLocked_ = false;
+    closeBrickPerfOverlay();
+    if (brickOsPerfPrevTab_ != tab_) setTab(brickOsPerfPrevTab_);
+    invalidate();
+  }
+}
+#endif
 #endif
 
 void App::setTab(Tab t) {
@@ -556,6 +643,9 @@ void App::setTab(Tab t) {
 #endif
     return;
   }
+#ifdef DTRK_BRICK_OS
+  if (tab_ == Tab::Mix && t != Tab::Mix) brickOsRecFromF1_ = false;
+#endif
   rawTouchScreen_ = nullptr;
   rawTouchXy_ = false;
 #ifdef DTRK_BRICK
@@ -2120,7 +2210,11 @@ void App::draw() {
   else if (xy) {
     xyPad_.draw(*spr_, kAreaY, kAreaH, perf_, millis(), !perfVisible());
 #ifdef DTRK_BRICK
+#ifdef DTRK_BRICK_OS
+    xyPad_.drawBrickHud(*spr_, kAreaY, brickXyX_, brickXyY_, brickXyLatch_, brickPerfFnLocked_);
+#else
     xyPad_.drawBrickHud(*spr_, kAreaY, brickXyX_, brickXyY_, brickXyLatch_);
+#endif
 #endif
   } else screen()->draw(*spr_, kAreaY, kAreaH);
   spr_->clearClipRect();
@@ -2274,20 +2368,6 @@ void App::drawBattery() {
   const uint16_t c = chg ? kGreen : (pct <= 10 ? kRed : (pct <= 20 ? kYellow : kDim));
 #endif
   constexpr int x = 360, y = 7;
-#ifdef DTRK_BRICK
-  // A plug above the battery stays visible even when charging has completed.
-  if (plugged) {
-    spr_->drawFastVLine(x + 3, 1, 3, c);
-    spr_->drawFastVLine(x + 8, 1, 3, c);
-    spr_->fillRect(x + 2, 4, 8, 2, c);
-    spr_->drawFastVLine(x + 5, 5, 2, c);
-  } else if (battery.usb == brick::UsbPower::Unknown) {
-    spr_->drawFastHLine(x + 4, 1, 4, c);
-    spr_->drawFastVLine(x + 7, 2, 2, c);
-    spr_->drawFastHLine(x + 5, 4, 3, c);
-    spr_->fillRect(x + 5, 6, 1, 1, c);
-  }
-#endif
   spr_->drawRect(x, y, 14, 10, c);
   spr_->fillRect(x + 14, y + 3, 2, 4, c);
   int w = pct * 12 / 100;

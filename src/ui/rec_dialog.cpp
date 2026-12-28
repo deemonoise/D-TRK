@@ -27,12 +27,26 @@ void saving(uint32_t done, uint32_t total, void* ctx) { static_cast<App*>(ctx)->
 RecDialog::RecDialog(App& app) : app_(app) {
   params_[kSource] = {"Source",
                       [this](char* o, int n) {
-                        if (codec_) snprintf(o, n, "%s", kSourceNames[static_cast<int>(src_)]);
-                        else snprintf(o, n, "RESAMPLE  (NO SHIELD)");
+                        if (codec_) {
+#ifdef DTRK_BRICK_OS
+                          if (src_ == RecSource::Line) snprintf(o, n, "LINE (USB)");
+                          else snprintf(o, n, "%s", kSourceNames[static_cast<int>(src_)]);
+#else
+                          snprintf(o, n, "%s", kSourceNames[static_cast<int>(src_)]);
+#endif
+                        } else {
+                          snprintf(o, n, "RESAMPLE  (NO SHIELD)");
+                        }
                       },
                       [this](int d) {
                         if (taking_) return;
-                        const RecSource s = mt::recSourceStep(src_, d, codec_);
+                        RecSource s = mt::recSourceStep(src_, d, codec_);
+#ifdef DTRK_BRICK_OS
+                        // Skip LINE when no external USB audio interface is plugged into the top Host port.
+                        if (s == RecSource::Line && !brick::hasExternalLineInput()) {
+                          s = mt::recSourceStep(s, d >= 0 ? 1 : -1, codec_);
+                        }
+#endif
                         if (s == src_) return;
                         src_ = want_ = s;
                         appliedGain_ = gain();
@@ -115,6 +129,9 @@ void RecDialog::reset() {
   number_ = 0;
   hold_.clear();
   src_ = want_;
+#ifdef DTRK_BRICK_OS
+  if (src_ == RecSource::Line && !brick::hasExternalLineInput()) src_ = RecSource::Mic;
+#endif
   appliedGain_ = gain();
   codec_ = true;  // until the board says otherwise
   list_.setEdit(false);
@@ -230,6 +247,12 @@ void RecDialog::send() {
 void RecDialog::level(const mt::link::RecLevelRep& rep, uint32_t now) {
   codec_ = rep.codec != 0;
   appliedGain_ = mt::recGainClamp(src_, rep.gain);
+#ifdef DTRK_BRICK_OS
+  if (src_ == RecSource::Line && !brick::hasExternalLineInput() && !taking_) {
+    src_ = RecSource::Mic;
+    pendingSet_ = true;
+  }
+#endif
   if (!codec_ && src_ != RecSource::Resample && !taking_) {  // the shield stopped answering
     src_ = RecSource::Resample;
     pendingSet_ = true;
@@ -454,6 +477,7 @@ void RecDialog::detach() {
 }
 
 void RecDialog::closeWindow() {
+  const bool wasOpen = open_;
   // During preparation the meter/MON have not started; do not wait for the query's link lock.
   if (open_ && !taking_ && !preparing_) audio::recCancel();
   open_ = false;
@@ -462,6 +486,9 @@ void RecDialog::closeWindow() {
   waitPlay_ = false;
   adoptUntil_ = 0;
   app_.invalidate();
+#ifdef DTRK_BRICK_OS
+  if (wasOpen && mode_ == Mode::Sd) app_.onBrickOsRecClosed();
+#endif
 }
 
 mt::RecBtn RecDialog::btnState() const {

@@ -1,0 +1,43 @@
+#!/bin/sh
+# BusyBox udhcpc lease handler for D-TRK OS
+
+[ -z "$1" ] && exit 1
+
+case "$1" in
+    deconfig)
+        ip addr flush dev "$interface" 2>/dev/null || ifconfig "$interface" 0.0.0.0
+        ;;
+    renew|bound)
+        ip addr flush dev "$interface" 2>/dev/null || true
+        if [ -n "$subnet" ]; then
+            ip addr add "$ip/$subnet" dev "$interface" 2>/dev/null \
+                || ifconfig "$interface" "$ip" netmask "$subnet"
+        else
+            ip addr add "$ip/24" dev "$interface" 2>/dev/null \
+                || ifconfig "$interface" "$ip"
+        fi
+        if [ -n "$router" ]; then
+            ip route del default dev "$interface" 2>/dev/null || true
+            for r in $router; do
+                ip route add default via "$r" dev "$interface" 2>/dev/null \
+                    || route add default gw "$r" dev "$interface" 2>/dev/null || true
+                break
+            done
+        fi
+        if [ -n "$dns" ]; then
+            : > /tmp/resolv.conf
+            for d in $dns; do
+                echo "nameserver $d" >> /tmp/resolv.conf
+            done
+        elif [ ! -s /tmp/resolv.conf ]; then
+            echo "nameserver 1.1.1.1" > /tmp/resolv.conf
+            echo "nameserver 8.8.8.8" >> /tmp/resolv.conf
+        fi
+        # Sync wall clock in background if RTC is uninitialized (needed for HTTPS TLS verification).
+        if [ "$(date +%Y 2>/dev/null || echo 1970)" -lt 2025 ]; then
+            (ntpd -q -n -p pool.ntp.org -p time.cloudflare.com >/dev/null 2>&1 &)
+        fi
+        ;;
+esac
+
+exit 0

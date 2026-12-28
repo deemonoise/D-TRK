@@ -7,6 +7,7 @@
 #include "rec_dialog.h"
 #include "sample_editor.h"
 #include "sample_extract_dialog.h"
+#include "sample_picker.h"
 #include "screen.h"
 #include "syn_wave_preview.h"
 #include "wt_make_dialog.h"
@@ -51,7 +52,7 @@ class InstScreen : public Screen {
   explicit InstScreen(App& app);
   void onEnter() override;
 #ifdef DTRK_BRICK
-  bool blocksTabChange() const override { return list_.editing() || editor_.editing() || presets_.isOpen() || wt_.isOpen() || wtMake_.isOpen() || extract_.isOpen() || bounce_.isOpen(); }
+  bool blocksTabChange() const override { return list_.editing() || editor_.editing() || presets_.isOpen() || wt_.isOpen() || samplePicker_.isOpen() || wtMake_.isOpen() || extract_.isOpen() || bounce_.isOpen(); }
 #endif
   void onLeave() override;
   // The track buttons play slices (sample editor page): no hold-button volume then.
@@ -68,7 +69,7 @@ class InstScreen : public Screen {
   bool wantsRawTouch() const override { return !recShown() && wt_.drawOpen(); }
   bool wantsHDrag() const override {
     return !recShown() &&
-           (wt_.drawOpen() || (!presets_.isOpen() && !wt_.isOpen() && !wtMake_.isOpen() && !extract_.isOpen() && !bounce_.isOpen() && onEditor()));
+           (wt_.drawOpen() || (!presets_.isOpen() && !wt_.isOpen() && !samplePicker_.isOpen() && !wtMake_.isOpen() && !extract_.isOpen() && !bounce_.isOpen() && onEditor()));
   }
   // Track button n: on the sample editor plays slices (see SampleEditor::playSlice). False = not taken.
   bool trackKey(int n, bool shift);
@@ -164,6 +165,7 @@ class InstScreen : public Screen {
   int logicalPage(int phys) const;     // Page of a tab index
   void showPage(int phys, bool bar);  // tab index, wraps; bar: the page bar keeps the cursor, else the first row
   int tableOsc() const;                // SYNTH OSC page on a Table row: its oscillator, else -1
+  int kitSampleLane(int row) const;    // KIT lane page on a Sample row: its lane 0..15, else -1
   bool viewRow(int row) const;          // the local HOLD/LIVE action on OSC / MOD
   void drawPageBar(LGFX_Sprite& s, int y);
   void drawEnv(LGFX_Sprite& s, int y);  // ADSR graph, y = list top
@@ -184,6 +186,7 @@ class InstScreen : public Screen {
   void undoMutate();
   void afterPresets();  // the browser closed: the type may have changed
   void openTables(int osc);
+  void openSamplePicker(int lane);
 
   App& app_;
   Param chip_[kChipRows + kTailRows];
@@ -200,6 +203,7 @@ class InstScreen : public Screen {
   int page_ = kPgMain;
   PresetBrowser presets_{app_};
   WtPicker wt_{app_};
+  SamplePicker samplePicker_{app_};
   SampleExtractDialog extract_{app_};
   WtMakeDialog wtMake_{app_};
   BounceDialog bounce_{app_};  // Save one-shot...

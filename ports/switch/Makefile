@@ -9,7 +9,7 @@ SRC := $(ROOT)/src
 
 APP_TITLE ?= D-TRK
 APP_AUTHOR ?= deemonoise
-APP_VERSION ?= 2.4.0
+APP_VERSION ?= 2.5.0
 APP_ICON ?= icon.jpg
 
 CXX := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-g++

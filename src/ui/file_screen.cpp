@@ -22,13 +22,19 @@
 #include "storage/crashlog.h"
 #include "storage/remote_fs.h"
 #include "storage/storage.h"
+#ifdef DTRK_BRICK_OS
+#include <memory>
+#include "brick_os_hooks.h"
+#endif
 
 namespace ui {
 namespace {
 
 constexpr const char* kLabels[] = {
     "Save", "Save As...", "Load...", "New", "Import MIDI...", "Export...",
-#ifdef DTRK_BRICK
+#ifdef DTRK_BRICK_OS
+    "Power off",
+#elif defined(DTRK_BRICK)
     "Quit tracker",
 #endif
     "Retry"
@@ -1007,9 +1013,11 @@ void FileScreen::drawSamples(LGFX_Sprite& s, int top) {
 
 // Device settings (App, NVS) and read-only diagnostics: no row is project data, none marks it dirty.
 void FileScreen::initSystem() {
+#ifndef DTRK_BRICK_OS
   // Live output level; the project's master is MAIN on TRACK / MIX.
   sysParams_[kPhones] = {"Phones", [this](char* o, int n) { snprintf(o, n, "%d%%", app_.phones()); },
                          [this](int d) { app_.setPhones(app_.phones() + d); }};
+#endif
   sysParams_[kPreview] = {"Preview", [this](char* o, int n) { snprintf(o, n, "%s", app_.preview() ? "ON" : "OFF"); },
                           [this](int d) { app_.setPreview(d > 0); }};
   sysParams_[kPerfVis] = {"Perf visuals",
@@ -1041,9 +1049,11 @@ void FileScreen::initSystem() {
                           },
                           nullptr};
   // Click: flash the synth board with /firmware/teensy.hex from its card (Wi-Fi page puts it there).
+#ifndef DTRK_BRICK_OS
   sysParams_[kUpdSynth] = {"Update synth",
                            [](char* o, int n) { snprintf(o, n, "%s", audio::synthUp() ? "CLICK" : "NO SYNTH"); },
                            nullptr};
+#endif
   // The card in the synth board: size and free space.
   sysParams_[kCard] = {"Card",
                        [](char* o, int n) {
@@ -1141,7 +1151,99 @@ void FileScreen::initSystem() {
 #endif
                           },
                           nullptr};
-#ifdef DTRK_BRICK
+#ifdef DTRK_BRICK_OS
+  sysParams_[kOsVolume] = {
+      "Volume",
+      [](char* o, int n) {
+        if (brickos::uiHooks().formatVolume) brickos::uiHooks().formatVolume(o, n);
+        else snprintf(o, n, "---");
+      },
+      [](int d) {
+        if (brickos::uiHooks().editVolume) brickos::uiHooks().editVolume(d);
+      }};
+  sysParams_[kOsBrightness] = {
+      "Brightness",
+      [](char* o, int n) {
+        if (brickos::uiHooks().formatBrightness) brickos::uiHooks().formatBrightness(o, n);
+        else snprintf(o, n, "---");
+      },
+      [](int d) {
+        if (brickos::uiHooks().editBrightness) brickos::uiHooks().editBrightness(d);
+      }};
+  sysParams_[kOsUsbAudio] = {
+      "USB Audio+MIDI",
+      [](char* o, int n) {
+        if (brickos::uiHooks().formatUsbAudio) brickos::uiHooks().formatUsbAudio(o, n);
+        else snprintf(o, n, "OFF");
+      },
+      [](int d) {
+        if (brickos::uiHooks().editUsbAudio) brickos::uiHooks().editUsbAudio(d);
+      }};
+  sysParams_[kOsUsbDrive] = {"USB Drive (PC)", [](char* o, int n) { snprintf(o, n, "PRESS A"); }, nullptr};
+  sysParams_[kOsFnSwitch] = {
+      "Fn switch",
+      [](char* o, int n) {
+        if (brickos::uiHooks().formatFnSwitch) brickos::uiHooks().formatFnSwitch(o, n);
+        else snprintf(o, n, "MUTE");
+      },
+      [](int d) {
+        if (brickos::uiHooks().editFnSwitch) brickos::uiHooks().editFnSwitch(d);
+      }};
+  sysParams_[kOsLeds] = {
+      "RGB LEDs",
+      [](char* o, int n) {
+        if (brickos::uiHooks().formatLeds) brickos::uiHooks().formatLeds(o, n);
+        else snprintf(o, n, "BEAT");
+      },
+      [](int d) {
+        if (brickos::uiHooks().editLeds) brickos::uiHooks().editLeds(d);
+      }};
+  sysParams_[kOsLedColor] = {
+      "LED color",
+      [](char* o, int n) {
+        if (brickos::uiHooks().formatLedColor) brickos::uiHooks().formatLedColor(o, n);
+        else snprintf(o, n, "CYAN");
+      },
+      [](int d) {
+        if (brickos::uiHooks().editLedColor) brickos::uiHooks().editLedColor(d);
+      }};
+  sysParams_[kOsBottomView] = {
+      "Bottom view",
+      [](char* o, int n) {
+        if (brickos::uiHooks().formatBottomView) brickos::uiHooks().formatBottomView(o, n);
+        else snprintf(o, n, "FULL");
+      },
+      [](int d) {
+        if (brickos::uiHooks().editBottomView) brickos::uiHooks().editBottomView(d);
+      }};
+  sysParams_[kOsWifi] = {
+      "Wi-Fi...",
+      [](char* o, int n) {
+        if (brickos::uiHooks().formatWifi) brickos::uiHooks().formatWifi(o, n);
+        else snprintf(o, n, "OFF");
+      },
+      [](int d) {
+        if (brickos::uiHooks().editWifi) brickos::uiHooks().editWifi(d);
+      }};
+  sysParams_[kOsUpdate] = {
+      "OS update...",
+      [](char* o, int n) {
+        if (brickos::uiHooks().formatOsUpdate) brickos::uiHooks().formatOsUpdate(o, n);
+        else snprintf(o, n, "CHECK");
+      },
+      nullptr};
+  sysParams_[kOsSleep] = {"Sleep", [](char* o, int n) { snprintf(o, n, "PRESS A"); }, nullptr};
+  sysParams_[kOsPowerOff] = {"Power off", [](char* o, int n) { snprintf(o, n, "PRESS A"); }, nullptr};
+  for (SysRow row : {kOsVolume, kOsBrightness, kOsUsbAudio, kOsFnSwitch, kOsLeds, kOsLedColor, kOsBottomView, kOsWifi,
+                     kPreview, kPerfVis, kTheme, kAutosave})
+    sysParams_[row].brickCoarse = false;
+  sysParams_[kButtons] = {"Buttons...",
+                          [this](char* o, int n) {
+                            snprintf(o, n, "%s",
+                                     (app_.brickButtonsCustom && app_.brickButtonsCustom()) ? "CUSTOM" : "DEFAULT");
+                          },
+                          nullptr};
+#elif defined(DTRK_BRICK)
   for (SysRow row : {kPreview, kPerfVis, kTheme, kAutosave}) sysParams_[row].brickCoarse = false;
   sysParams_[kTouchPointer] = {"Touch pointer", nullptr, nullptr};
   sysParams_[kButtons] = {"Buttons...",
@@ -1183,9 +1285,16 @@ void FileScreen::showSystem(bool diagnostics) {
 void FileScreen::systemInput(const hw::InputEvent& ev) {
   if (ev.type==hw::InputType::EncClick && !sysList_.editing()) {
     const int row=systemRow();
+#ifdef DTRK_BRICK_OS
+    if (row == kOsUsbDrive || row == kOsWifi || row == kOsUpdate || row == kOsSleep || row == kOsPowerOff ||
+        row == kButtons || row == kMidiRow || row == kDiagnostics || row == kCpuProf || row == kDiagBack) {
+      sysAction(row);return;
+    }
+#else
     if((row >= kWifiRow && row <= kDiagnostics) || row == kCpuProf || row == kDiagBack) {
       sysAction(row);return;
     }
+#endif
   }
   if(const int ov=sysList_.onInput(ev)) setSection(section_+ov);
 }
@@ -1193,14 +1302,37 @@ void FileScreen::systemInput(const hw::InputEvent& ev) {
 void FileScreen::systemTouch(const TouchEvent& ev) {
   const int r=sysList_.rowAt(ev.y);
   const int row=(diagnostics_?kFirmware:0)+r;
+#ifdef DTRK_BRICK_OS
+  if(ev.type==TouchType::Tap && r>=0 && (row == kOsUsbDrive || row == kOsWifi || row == kOsUpdate ||
+                                         row == kOsSleep || row == kOsPowerOff || row == kButtons ||
+                                         row == kMidiRow || row == kDiagnostics || row == kCpuProf ||
+                                         row == kDiagBack)) {
+    sysList_.setEdit(false);sysList_.setSel(r);sysAction(row);return;
+  }
+#else
   if(ev.type==TouchType::Tap && r>=0 && ((row >= kWifiRow && row <= kDiagnostics) || row == kCpuProf || row == kDiagBack)) {
     sysList_.setEdit(false);sysList_.setSel(r);sysAction(row);return;
   }
+#endif
   sysList_.onTouch(ev);
 }
 
 void FileScreen::sysAction(int row) {
-#ifdef DTRK_BRICK
+#ifdef DTRK_BRICK_OS
+  if (row == kOsUsbDrive) {
+    if (brickos::uiHooks().requestUsbDrive) brickos::uiHooks().requestUsbDrive();
+  } else if (row == kOsWifi) {
+    openBrickOsWifiMenu();
+  } else if (row == kOsUpdate) {
+    checkBrickOsUpdate();
+  } else if (row == kOsSleep) {
+    if (brickos::uiHooks().requestSleep) brickos::uiHooks().requestSleep();
+  } else if (row == kOsPowerOff) {
+    if (brickos::uiHooks().requestPowerOff) brickos::uiHooks().requestPowerOff();
+  } else if (row == kButtons) {
+    if (app_.enterBrickButtons) app_.enterBrickButtons();
+  }
+#elif defined(DTRK_BRICK)
   if (row == kTouchPointer) {
     if (app_.enterBrickPointer) app_.enterBrickPointer();
   }
@@ -1212,11 +1344,194 @@ void FileScreen::sysAction(int row) {
   if(row==kUpdSynth) askUpdateSynth();
 #endif
   else if(row==kCpuProf) toggleProfile();
+#ifndef DTRK_BRICK_OS
   else if(row==kWifiRow) run(kWifi);
+#endif
   else if(row==kMidiRow) run(kMidi);
   else if(row==kDiagnostics) showSystem(true);
   else if(row==kDiagBack) showSystem(false);
 }
+
+#ifdef DTRK_BRICK_OS
+void FileScreen::openBrickOsWifiMenu() {
+  const auto& h = brickos::uiHooks();
+  const bool on = h.wifiEnabled && h.wifiEnabled();
+  const bool hasCfg = h.hasWifiConfig && h.hasWifiConfig();
+  const std::string curSsid = h.wifiCurrentSsid ? h.wifiCurrentSsid() : std::string();
+
+  enum : int { kToggle, kScan, kManual, kForget };
+  MenuItem items[4];
+  int n = 0;
+  items[n++] = {on ? "Turn Wi-Fi OFF" : "Turn Wi-Fi ON", kToggle};
+  items[n++] = {"Scan networks...", kScan};
+  items[n++] = {"Enter SSID...", kManual};
+  if (hasCfg) items[n++] = {"Forget network", kForget};
+
+  char title[28];
+  if (!curSsid.empty()) snprintf(title, sizeof(title), "WI-FI: %.20s", curSsid.c_str());
+  else snprintf(title, sizeof(title), "WI-FI (%s)", on ? "ON" : "OFF");
+
+  app_.menu().open(title, items, n, [this, on](int id) {
+    const auto& hk = brickos::uiHooks();
+    if (id == kToggle) {
+      if (hk.editWifi) hk.editWifi(on ? -1 : 1);
+      app_.invalidate();
+    } else if (id == kScan) {
+      scanBrickOsWifi();
+    } else if (id == kManual) {
+      kb_.open("WI-FI SSID:", "", [this](const char* ssid) {
+        if (!ssid || !ssid[0]) return;
+        std::string target(ssid);
+        kb_.open("WI-FI PASSWORD:", "", [this, target](const char* pass) {
+          connectBrickOsWifi(target.c_str(), pass ? pass : "");
+        }, true);
+      }, true);
+    } else if (id == kForget) {
+      if (hk.forgetWifi) hk.forgetWifi();
+      app_.toast("WI-FI FORGOTTEN");
+      app_.invalidate();
+    }
+  });
+}
+
+void FileScreen::scanBrickOsWifi() {
+  const auto& h = brickos::uiHooks();
+  if (!h.scanWifi) return;
+  app_.showBusy("SCANNING WI-FI...");
+  auto nets = std::make_shared<std::vector<brickos::WifiScanEntry>>();
+  std::string err;
+  const bool ok = h.scanWifi(*nets, &err);
+  app_.endProgress();
+  if (!ok) {
+    app_.toast(err.empty() ? "WI-FI SCAN FAILED" : err.c_str());
+    return;
+  }
+  if (nets->empty()) {
+    app_.toast("NO NETWORKS FOUND");
+    return;
+  }
+
+  constexpr int kMaxShow = Menu::kMaxItems - 1;
+  const int count = static_cast<int>(nets->size()) < kMaxShow ? static_cast<int>(nets->size()) : kMaxShow;
+  char labels[Menu::kMaxItems][28];
+  MenuItem items[Menu::kMaxItems];
+  int n = 0;
+  items[n++] = {"Rescan...", -1};
+  for (int i = 0; i < count; ++i) {
+    const auto& net = (*nets)[i];
+    const char* bars = net.rssi >= -55 ? "****" : (net.rssi >= -67 ? "***" : (net.rssi >= -78 ? "**" : "*"));
+    snprintf(labels[n], sizeof(labels[n]), "%c%-17.17s%s%4s",
+             net.connected ? '*' : ' ', net.ssid.c_str(), net.secured ? " [L]" : "    ", bars);
+    items[n] = {labels[n], i};
+    ++n;
+  }
+
+  app_.menu().open("WI-FI NETWORKS", items, n, [this, nets](int id) {
+    if (id < 0) {
+      scanBrickOsWifi();
+      return;
+    }
+    if (id >= static_cast<int>(nets->size())) return;
+    const auto net = (*nets)[id];
+    if (!net.secured) {
+      connectBrickOsWifi(net.ssid.c_str(), "");
+      return;
+    }
+    char prompt[24];
+    snprintf(prompt, sizeof(prompt), "PASS: %.17s", net.ssid.c_str());
+    kb_.open(prompt, "", [this, ssid = net.ssid](const char* pass) {
+      connectBrickOsWifi(ssid.c_str(), pass ? pass : "");
+    }, true);
+  });
+}
+
+void FileScreen::connectBrickOsWifi(const char* ssid, const char* password) {
+  const auto& h = brickos::uiHooks();
+  if (!h.connectWifi || !ssid || !ssid[0]) return;
+  char busy[36];
+  snprintf(busy, sizeof(busy), "CONNECT %.18s...", ssid);
+  app_.showBusy(busy);
+  std::string err;
+  const bool ok = h.connectWifi(ssid, password ? password : "", &err);
+  app_.endProgress();
+  if (!ok) {
+    app_.toast(err.empty() ? "CONNECT FAILED" : err.c_str());
+    return;
+  }
+  const std::string ip = h.wifiIp ? h.wifiIp() : std::string();
+  char msg[36];
+  if (!ip.empty()) snprintf(msg, sizeof(msg), "WI-FI %s", ip.c_str());
+  else snprintf(msg, sizeof(msg), "WI-FI CONNECTED");
+  app_.toast(msg);
+  app_.invalidate();
+}
+
+void FileScreen::checkBrickOsUpdate() {
+  const auto& h = brickos::uiHooks();
+  if (!h.checkOta || !h.installOta) return;
+  const std::string ip = h.wifiIp ? h.wifiIp() : std::string();
+  if (ip.empty()) {
+    app_.toast("CONNECT WI-FI FIRST");
+    return;
+  }
+  if (playbackBusy()) return;
+
+  app_.showBusy("CHECKING GITHUB...");
+  auto rel = std::make_shared<brickos::OtaCheckResult>();
+  std::string err;
+  const bool ok = h.checkOta(*rel, &err);
+  app_.endProgress();
+  if (!ok) {
+    app_.toast(err.empty() ? "UPDATE CHECK FAILED" : err.c_str());
+    return;
+  }
+
+  char title[28];
+  char installLabel[28];
+  const unsigned mb = static_cast<unsigned>((rel->sqshSize + 512 * 1024) / (1024 * 1024));
+  if (rel->isNewer) {
+    snprintf(title, sizeof(title), "UPDATE %s?", rel->tag.c_str());
+    if (mb > 0) snprintf(installLabel, sizeof(installLabel), "Install %s (%uMB)", rel->tag.c_str(), mb);
+    else snprintf(installLabel, sizeof(installLabel), "Install %s", rel->tag.c_str());
+  } else {
+    snprintf(title, sizeof(title), "UP TO DATE (%s)", rel->tag.c_str());
+    if (mb > 0) snprintf(installLabel, sizeof(installLabel), "Reinstall %s (%uMB)", rel->tag.c_str(), mb);
+    else snprintf(installLabel, sizeof(installLabel), "Reinstall %s", rel->tag.c_str());
+  }
+
+  enum : int { kCancel, kInstall };
+  const MenuItem items[] = {{"Cancel", kCancel}, {installLabel, kInstall}};
+  app_.menu().open(title, items, 2, [this, rel](int id) {
+    if (id != kInstall) return;
+    if (playbackBusy()) return;
+    if (app_.projectDirty()) {
+      app_.showBusy("AUTOSAVING...");
+      storage::autosave(app_.project());
+    }
+    const auto& hk = brickos::uiHooks();
+    std::string dlErr;
+    bool verifyShown = false;
+    const bool dlOk = hk.installOta(
+        *rel,
+        [this, &verifyShown](uint32_t done, uint32_t total) {
+          if (total > 0 && done >= total && !verifyShown) {
+            verifyShown = true;
+            app_.showBusy("VERIFYING UPDATE...");
+          } else {
+            app_.showProgress("DOWNLOAD", done, total);
+          }
+        },
+        &dlErr);
+    if (!dlOk) {
+      app_.endProgress();
+      app_.toast(dlErr.empty() ? "UPDATE FAILED" : dlErr.c_str());
+      return;
+    }
+    app_.showBusy("UPDATE OK, REBOOTING");
+    if (hk.requestReboot) hk.requestReboot();
+  });
+}
+#endif
 
 void FileScreen::askUpdateSynth() {
   app_.invalidate();
@@ -1317,6 +1632,15 @@ bool FileScreen::wantsRedraw(const engine::Status&) {
   if (section_ != kSecSystem || list_.ready() || kb_.isOpen() || import_.isOpen() || render_.isOpen() || wifi_.isOpen() ||
       midiDlg_.isOpen())
     return false;
+#ifdef DTRK_BRICK_OS
+  if (brickos::uiHooks().statusSeq) {
+    const uint32_t seq = brickos::uiHooks().statusSeq();
+    if (seq != osSeqDrawn_) {
+      osSeqDrawn_ = seq;
+      return true;
+    }
+  }
+#endif
   return app_.batterySeq() != batSeqDrawn_ || (audio::profileRunning() && profSecs() != profSecDrawn_);
 }
 

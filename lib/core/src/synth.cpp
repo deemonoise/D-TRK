@@ -213,6 +213,8 @@ void Synth::reset() {
   cap_ = kVoices;
   capUp_ = 0;
   rng_ = kRngSeed;  // a render repeats exactly
+  ditherRng_ = kDitherSeed;
+  ditherPrevL_ = ditherPrevR_ = 0.5f;
   drumResetNoise();
   over_ = 0;
   delay_.clear();
@@ -2907,6 +2909,14 @@ MT_HOT void Synth::render(int16_t* l, int16_t* r) {
   for (int i = 0; i < kBlock; ++i) {
     l[i] = static_cast<int16_t>(mixL_[i]);
     r[i] = static_cast<int16_t>(mixR_[i]);
+  }
+}
+
+MT_HOT void Synth::renderDithered(int16_t* l, int16_t* r) {
+  renderCore();
+  for (int i = 0; i < kBlock; ++i) {
+    l[i] = quantize16(mixL_[i], ditherPrevL_);
+    r[i] = quantize16(mixR_[i], ditherPrevR_);
   }
 }
 

@@ -91,6 +91,13 @@ class App {
   void deckAllOff();
   void requestQuit();
   bool quitConfirmed() const { return quitConfirmed_; }
+#ifdef DTRK_BRICK_OS
+  void toggleBrickOsRecorder();
+  void onBrickOsRecClosed();
+  void toggleBrickOsPerf();
+  void setBrickPerfFnLocked(bool on);
+  bool brickPerfFnLocked() const { return brickPerfFnLocked_; }
+#endif
 #endif
   Tab tab() const { return tab_; }
   Menu& menu() { return menu_; }
@@ -457,6 +464,12 @@ class App {
   mt::MidiMsg mon_[kMonitor] = {};
   uint8_t monHead_ = 0, monCount_ = 0;  // ring: next slot, messages in it
   uint32_t monSeq_ = 0;
+#ifdef DTRK_BRICK_OS
+  Tab brickOsPerfPrevTab_ = Tab::Grid;
+  Tab brickOsRecPrevTab_ = Tab::Grid;
+  bool brickOsRecFromF1_ = false;
+  bool brickPerfFnLocked_ = false;
+#endif
 };
 
 }  // namespace ui

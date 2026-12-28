@@ -32,6 +32,9 @@ bool Controls::navigation(B key, bool down) {
     if (!down) return true;
     repeatKey_ = B::Count;
     if (screen) {
+#ifdef DTRK_BRICK_OS
+      if (app_.brickPerfFnLocked()) return true;
+#endif
       app_.closeBrickPerfOverlay();
       app_.cycleBrickTab(delta(key));
     } else if (key == B::L2 && !held(B::Start)) {
@@ -44,6 +47,9 @@ bool Controls::navigation(B key, bool down) {
   if (!pointer_ && app_.brickXyPadActive()) {
     if (!down) return true;
     if (screen) {
+#ifdef DTRK_BRICK_OS
+      if (app_.brickPerfFnLocked()) return true;
+#endif
       repeatKey_ = B::Count;
       app_.closeBrickPerfOverlay();
       app_.cycleBrickTab(delta(key));
@@ -142,13 +148,6 @@ void Controls::press(B b, bool down) {
   held_[pos(b)] = down;
   if (down && b != B::L2 && b != B::Select) leftPagePending_ = false;
   if (navigation(b, down)) return;
-  if (b == B::Start) {
-    if (down && held(B::Select)) consumeStart_ = true;  // KNULLI screenshot
-    if (consumeStart_) {
-      if (!down) consumeStart_ = false;
-      return;
-    }
-  }
   if (arrowKey(b)) {
     if (down) {
       arrow(b);
@@ -159,7 +158,7 @@ void Controls::press(B b, bool down) {
     return;
   }
   if (b == B::Start) {
-    app_.onInput({down ? InputType::PlayPress : InputType::PlayRelease, 0, held(B::L2)});
+    app_.onInput({down ? InputType::PlayPress : InputType::PlayRelease, 0, held(B::Select) || held(B::L2)});
     return;
   }
   if (pointer_) {
@@ -261,11 +260,11 @@ void Controls::tick() {
 }
 void Controls::reset() {
   app_.brickPerfReleaseButtons();
-  if (held(B::Start) && !consumeStart_) app_.onInput({InputType::PlayRelease, 0, false});
+  if (held(B::Start)) app_.onInput({InputType::PlayRelease, 0, false});
   if (aUsed_) app_.onInput({InputType::EditEnd, 0, false});
   if (held(B::B)) app_.dropInput({InputType::BUp, 0, false});
   held_.fill(false);
-  consumeA_ = consumeB_ = consumeStart_ = undoB_ = false;
+  consumeA_ = consumeB_ = undoB_ = false;
   leftPagePending_ = leftPageShift_ = false;
   app_.onInput({InputType::ShiftUp, 0, false});
   repeatKey_ = B::Count;

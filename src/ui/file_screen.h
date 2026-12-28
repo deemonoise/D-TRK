@@ -71,12 +71,21 @@ class FileScreen : public Screen {
 
   // SYSTEM rows.
   enum SysRow : int {
+#ifdef DTRK_BRICK_OS
+    kOsVolume, kOsBrightness, kOsUsbAudio, kOsUsbDrive, kOsFnSwitch, kOsLeds, kOsLedColor, kOsBottomView, kOsWifi,
+    kOsUpdate, kOsSleep, kOsPowerOff,
+    kPreview, kPerfVis, kTheme, kAutosave,
+    kButtons, kMidiRow, kDiagnostics,
+    kFirmware, kSynthFw, kCard, kSamples, kLink, kLastReset, kAudioRam, kRamMin, kBattery, kCpuProf, kDiagBack, kSysRows,
+    kWifiRow = -10, kTouchPointer = -11, kUpdSynth = -12, kPhones = -13
+#else
     kPhones, kPreview, kPerfVis, kTheme, kAutosave, kWifiRow,
 #ifdef DTRK_BRICK
     kTouchPointer, kButtons,
 #endif
     kMidiRow, kUpdSynth, kDiagnostics,
     kFirmware, kSynthFw, kCard, kSamples, kLink, kLastReset, kAudioRam, kRamMin, kBattery, kCpuProf, kDiagBack, kSysRows
+#endif
   };
   static constexpr int kSysListRows = (kAreaH - kHeaderH - PageBar::kH) / ParamList::kRowH;
 
@@ -119,6 +128,12 @@ class FileScreen : public Screen {
   void toggleProfile();  // start, or stop and append the result to /diag/cpuprof.txt
   void sysAction(int row);  // a click on CPU profile / Update synth
   void updateSynth();
+#ifdef DTRK_BRICK_OS
+  void openBrickOsWifiMenu();
+  void scanBrickOsWifi();
+  void connectBrickOsWifi(const char* ssid, const char* password);
+  void checkBrickOsUpdate();
+#endif
   uint32_t profSecs() const;  // seconds since the profile started
   // SAMPLES
   bool sampleEnabled(int row) const;
@@ -180,6 +195,9 @@ class FileScreen : public Screen {
   uint32_t profStartMs_ = 0;
   uint32_t batSeqDrawn_ = 0;    // App::batterySeq() at the last SYSTEM draw
   uint32_t profSecDrawn_ = 0;   // profSecs() at the last SYSTEM draw
+#ifdef DTRK_BRICK_OS
+  uint32_t osSeqDrawn_ = 0;
+#endif
 };
 
 }  // namespace ui

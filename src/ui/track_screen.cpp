@@ -1027,7 +1027,7 @@ void TrackScreen::openRec() {
 void TrackScreen::drawRecBtn(LGFX_Sprite& s, int y0) {
   const RecDialog& r = app_.rec();
   const bool on = r.sdTaking() && (r.recording() || (millis() / 300) & 1);
-  const int x = kMasterX + 2, y = y0 + kXfY + (kXfH - kBtnH) / 2, w = kMasterW - 4;
+  const int x = kMasterX + 2, y = y0 + mixXfY() + (kXfH - kBtnH) / 2, w = kMasterW - 4;
   if (on) s.fillRect(x, y, w, kBtnH, kRed);
   else s.drawRect(x, y, w, kBtnH, kRed);
   s.setTextColor(on ? kText : kRed);
@@ -1499,11 +1499,12 @@ void TrackScreen::mixerInput(const hw::InputEvent& ev) {
 
 bool TrackScreen::hitStrip(int x, int y, int& strip, Part& part) const {
   const int ly = y - y0_;
+  const int fh = mixFaderH(), py = mixPanY(), by = mixBtnY();
   if (x >= kMasterX && x < kMasterX + kMasterW) {
     strip = kMaster;
     if (ly < kFaderY) part = Part::Name;
-    else if (ly < kFaderY + kFaderH + 8) part = Part::Fader;
-    else if (ly >= kBtnY - 4 && ly < kBtnY + kBtnH + 4) part = Part::Perf;
+    else if (ly < kFaderY + fh + 8) part = Part::Fader;
+    else if (ly >= by - 4 && ly < by + kBtnH + 4) part = Part::Perf;
     else return false;
     return true;
   }
@@ -1511,9 +1512,9 @@ bool TrackScreen::hitStrip(int x, int y, int& strip, Part& part) const {
   strip = (x - kStripX0) / kStripW;
   const int lx = (x - kStripX0) % kStripW;
   if (ly < kFaderY) part = Part::Name;
-  else if (ly < kFaderY + kFaderH + 8) part = Part::Fader;
-  else if (ly >= kPanY - 2 && ly < kPanY + 16) part = Part::Pan;  // the text and the bar
-  else if (ly >= kBtnY - 4 && ly < kBtnY + kBtnH + 4) part = lx < 3 + kBtnW + 1 ? Part::Mute : Part::Solo;
+  else if (ly < kFaderY + fh + 8) part = Part::Fader;
+  else if (ly >= py - 2 && ly < py + 16) part = Part::Pan;  // the text and the bar
+  else if (ly >= by - 4 && ly < by + kBtnH + 4) part = lx < 3 + kBtnW + 1 ? Part::Mute : Part::Solo;
   else return false;
   return true;
 }
@@ -1526,7 +1527,7 @@ void TrackScreen::mixerTouch(const TouchEvent& ev) {
     return;
   }
   // REC, beside the crossfader in the MAIN column.
-  if (ev.type == TouchType::Tap && ev.x >= kMasterX && ev.y >= y0_ + kXfY && ev.y < y0_ + kXfY + kXfH + 2) {
+  if (ev.type == TouchType::Tap && ev.x >= kMasterX && ev.y >= y0_ + mixXfY() && ev.y < y0_ + mixXfY() + kXfH + 2) {
     openRec();
     return;
   }
@@ -1536,8 +1537,9 @@ void TrackScreen::mixerTouch(const TouchEvent& ev) {
   const int sx = ev.type == TouchType::Drag ? ev.x0 : ev.x, sy = ev.type == TouchType::Drag ? ev.y0 : ev.y;
   if (!hitStrip(sx, sy, strip, part)) return;
   if (ev.type == TouchType::Drag && part != Part::Fader) return;
+  const int fh = mixFaderH();
   const int fy = y0_ + kFaderY;
-  const int pos = clampi(ev.y - fy, 0, kFaderH);  // 0 = top
+  const int pos = clampi(ev.y - fy, 0, fh);  // 0 = top
   if (strip == kMaster) {
     if (part == Part::Perf) {
 #ifdef DTRK_BRICK
@@ -1547,7 +1549,7 @@ void TrackScreen::mixerTouch(const TouchEvent& ev) {
 #endif
       return;
     }
-    if (part == Part::Fader) setMasterVol(mt::kMasterVolMax - pos * mt::kMasterVolMax / kFaderH);
+    if (part == Part::Fader) setMasterVol(mt::kMasterVolMax - pos * mt::kMasterVolMax / fh);
     xfSel_ = kXfNone;
     app_.invalidate();
     return;
@@ -1565,14 +1567,15 @@ void TrackScreen::mixerTouch(const TouchEvent& ev) {
     }
     return;
   }
-  if (part == Part::Fader) setVol(tr, 127 - pos * 127 / kFaderH);
+  if (part == Part::Fader) setVol(tr, 127 - pos * 127 / fh);
   app_.invalidate();
 }
 
 void TrackScreen::drawFader(LGFX_Sprite& s, int x, int y, int value, int max, uint16_t fill) {
-  s.drawRect(x, y, kFaderW, kFaderH, kDim);
-  const int h = clampi(value, 0, max) * (kFaderH - 2) / max;
-  if (h > 0) s.fillRect(x + 1, y + kFaderH - 1 - h, kFaderW - 2, h, fill);
+  const int fh = mixFaderH();
+  s.drawRect(x, y, kFaderW, fh, kDim);
+  const int h = clampi(value, 0, max) * (fh - 2) / max;
+  if (h > 0) s.fillRect(x + 1, y + fh - 1 - h, kFaderW - 2, h, fill);
 }
 
 // Output scope under the strips: the last samples to the speaker, scaled to the recent peak (quiet
@@ -1639,6 +1642,7 @@ void TrackScreen::drawMixer(LGFX_Sprite& s, int y0) {
   }
   const mt::Project& p = app_.project();
   const uint16_t signal = opalStyle() ? kCursor : kGreen;
+  const int fh = mixFaderH(), vy = mixValY(), panY = mixPanY(), sendY = mixSendY(), btnY = mixBtnY();
   char buf[12];
   updateMeters();
   const uint32_t now = millis();
@@ -1649,7 +1653,7 @@ void TrackScreen::drawMixer(LGFX_Sprite& s, int y0) {
     const bool audible = p.trackAudible(tr);
     const int x = kStripX0 + k * kStripW;
 #ifdef DTRK_BRICK
-    if (brickMixTracks_ && tr == app_.curTrack()) s.drawRect(x, y0, kStripW - 1, kBtnY + kBtnH + 2, kCursor);
+    if (brickMixTracks_ && tr == app_.curTrack()) s.drawRect(x, y0, kStripW - 1, btnY + kBtnH + 2, kCursor);
 #endif
     snprintf(buf, sizeof(buf), "%.6s", t.name);  // 6 x 8 px fit the strip
     // A scene end holds one of the track's parameters: the name in yellow (the base may not be what sounds).
@@ -1659,28 +1663,28 @@ void TrackScreen::drawMixer(LGFX_Sprite& s, int y0) {
     s.drawString(buf, x + 2, y0 + kNameY);
     const int fx = x + (kStripW - 2 - kFaderW) / 2, fy = y0 + kFaderY;
     if (internal) drawFader(s, fx, fy, t.vol, 127, audible ? kText : kDim);
-    else s.drawRect(fx, fy, kFaderW, kFaderH, kDim);
+    else s.drawRect(fx, fy, kFaderW, fh, kDim);
     if (internal && mt::sceneTrkLive(p, tr, mt::kScnVol)) {  // what sounds: a yellow tick over the base
       const int ev = mt::sceneTrkEff(p, tr, mt::kScnVol);
-      s.fillRect(fx - 2, fy + kFaderH - 1 - ev * (kFaderH - 2) / 127, kFaderW + 4, 2, kYellow);
+      s.fillRect(fx - 2, fy + fh - 1 - ev * (fh - 2) / 127, kFaderW + 4, 2, kYellow);
     }
     if (internal) {  // level meter: theme signal colour, yellow above -6 dB, red after full scale
       const int mx = fx + kFaderW + 3;
-      s.fillRect(mx, fy, kMeterBarW, kFaderH, kBeatBg);
-      const int mh = static_cast<int>(level_[tr] * kFaderH + 0.5f);
-      const int yel = static_cast<int>(kFaderH * 42.f / 48.f);  // -6 dB
+      s.fillRect(mx, fy, kMeterBarW, fh, kBeatBg);
+      const int mh = static_cast<int>(level_[tr] * fh + 0.5f);
+      const int yel = static_cast<int>(fh * 42.f / 48.f);  // -6 dB
       const bool clip = clipAt_[tr] && now - clipAt_[tr] < 1000;
-      if (mh > 0) s.fillRect(mx, fy + kFaderH - (mh < yel ? mh : yel), kMeterBarW, mh < yel ? mh : yel, signal);
-      if (mh > yel) s.fillRect(mx, fy + kFaderH - mh, kMeterBarW, mh - yel, kYellow);
+      if (mh > 0) s.fillRect(mx, fy + fh - (mh < yel ? mh : yel), kMeterBarW, mh < yel ? mh : yel, signal);
+      if (mh > yel) s.fillRect(mx, fy + fh - mh, kMeterBarW, mh - yel, kYellow);
       if (clip) s.fillRect(mx, fy, kMeterBarW, 3, kRed);
     }
     if (internal) snprintf(buf, sizeof(buf), "%3u", t.vol);
     else snprintf(buf, sizeof(buf), "MIDI");
     s.setTextColor(internal ? kText : kDim);
-    s.drawString(buf, x + 6, y0 + kValY);
+    s.drawString(buf, x + 6, y0 + vy);
     if (internal) {  // pan: "C" / "L12" / "R40" centred, the bar with a tick at the position under it
       const bool sel = panSel_ == tr;
-      const int py = y0 + kPanY;
+      const int py = y0 + panY;
       if (sel) s.fillRect(x + 1, py - 2, kStripW - 4, 18, kBeatBg);
       mt::fxFormat(mt::Fx::PAN, t.pan, buf);
       s.setTextColor(sel ? kCursor : (audible ? kText : kDim));
@@ -1696,11 +1700,11 @@ void TrackScreen::drawMixer(LGFX_Sprite& s, int y0) {
     s.setTextColor(kDim);
     if (internal) snprintf(buf, sizeof(buf), "D%3u", in.send);
     else snprintf(buf, sizeof(buf), "D --");
-    s.drawString(buf, sendX, y0 + kSendY);
+    s.drawString(buf, sendX, y0 + sendY);
     if (internal) snprintf(buf, sizeof(buf), "R%3u", in.rsend);
     else snprintf(buf, sizeof(buf), "R --");
-    s.drawString(buf, sendX, y0 + kSendY + kSendDy);
-    const int by = y0 + kBtnY;
+    s.drawString(buf, sendX, y0 + sendY + kSendDy);
+    const int by = y0 + btnY;
     s.fillRect(x + 3, by, kBtnW, kBtnH, t.mute ? kRed : kBeatBg);
     s.fillRect(x + 3 + kBtnW + 2, by, kBtnW, kBtnH, t.solo ? kCursor : kBeatBg);
     s.setTextColor(t.mute ? kText : kDim);
@@ -1709,11 +1713,15 @@ void TrackScreen::drawMixer(LGFX_Sprite& s, int y0) {
     s.drawString("S", x + 3 + kBtnW + 2 + (kBtnW - kCharW) / 2, by + (kBtnH - kCharH) / 2);
   }
   // Master: masterVol 0..200 %; above 100 % the fill turns yellow (the soft clip works harder).
+#ifdef DTRK_BRICK_OS
+  s.drawFastVLine(kMasterX - 4, y0, kAreaH - 4, kDim);
+#else
   s.drawFastVLine(kMasterX - 4, y0, kScopeY - 4, kDim);  // the crossfader stays left of it, the scope spans the width
+#endif
   s.setTextColor(kText);
 #ifdef DTRK_BRICK
   if (!brickMixTracks_) {
-    s.drawRect(kMasterX, y0, kMasterW, kPanY - 2, kCursor);
+    s.drawRect(kMasterX, y0, kMasterW, panY - 2, kCursor);
     s.setTextColor(kCursor);
   }
 #endif
@@ -1721,22 +1729,26 @@ void TrackScreen::drawMixer(LGFX_Sprite& s, int y0) {
   const int mv = p.masterVol;
   drawFader(s, kMasterX + (kMasterW - kFaderW) / 2, y0 + kFaderY, mv, mt::kMasterVolMax, mv > 100 ? kCursor : kText);
   snprintf(buf, sizeof(buf), "%u%%", mv);
-  s.drawString(buf, kMasterX + (kMasterW - static_cast<int>(strlen(buf)) * kCharW) / 2, y0 + kValY);
+  s.drawString(buf, kMasterX + (kMasterW - static_cast<int>(strlen(buf)) * kCharW) / 2, y0 + vy);
   // The half shown: A = tracks 1-8, B = 9-16 (Shift + turn).
   s.setTextColor(kCursor);
   const char* half = firstTrack() ? "B" : "A";
-  s.drawString(half, kMasterX + (kMasterW - kCharW) / 2, y0 + kSendY);
+  s.drawString(half, kMasterX + (kMasterW - kCharW) / 2, y0 + sendY);
   s.setTextColor(kDim);
   snprintf(buf, sizeof(buf), "%d-%d", firstTrack() + 1, firstTrack() + kStrips);
-  s.drawString(buf, kMasterX + (kMasterW - static_cast<int>(strlen(buf)) * kCharW) / 2, y0 + kSendY + kSendDy);
+  s.drawString(buf, kMasterX + (kMasterW - static_cast<int>(strlen(buf)) * kCharW) / 2, y0 + sendY + kSendDy);
   drawXfade(s, y0);
   // PERF (B or a tap): yellow while on, as the GRID / SONG badge.
   const bool perf = app_.perf().on();
-  s.fillRect(kMasterX + 2, y0 + kBtnY, kMasterW - 4, kBtnH, perf ? kYellow : kBeatBg);
+  s.fillRect(kMasterX + 2, y0 + btnY, kMasterW - 4, kBtnH, perf ? kYellow : kBeatBg);
   s.setTextColor(perf ? kBg : kDim);
-  s.drawString("PERF", kMasterX + (kMasterW - 4 * kCharW) / 2, y0 + kBtnY + (kBtnH - kCharH) / 2);
+  s.drawString("PERF", kMasterX + (kMasterW - 4 * kCharW) / 2, y0 + btnY + (kBtnH - kCharH) / 2);
   drawRecBtn(s, y0);
+#ifdef DTRK_BRICK_OS
+  scopeMs_ = now;  // Keep per-track level meters refreshing at 20 Hz; main scope lives in the top bar.
+#else
   drawScope(s, y0);
+#endif
 }
 
 // ---- crossfader and SCENE view (scene.h) ----
@@ -1769,7 +1781,7 @@ void TrackScreen::setSceneEnd(bool b, int idx) {
 bool TrackScreen::xfTouch(const TouchEvent& ev) {
   if (scnView_) return false;
   const int sy = ev.type == TouchType::Drag ? ev.y0 : ev.y, sx = ev.type == TouchType::Drag ? ev.x0 : ev.x;
-  if (sy < y0_ + kXfY || sy >= y0_ + kXfY + kXfH + 2) return false;  // above: the M / S buttons
+  if (sy < y0_ + mixXfY() || sy >= y0_ + mixXfY() + kXfH + 2) return false;  // above: the M / S buttons
   if (sx < kStripX0 || sx >= kXfX1) return false;                      // the MAIN column
   if (ev.type == TouchType::LongPress) return true;
   if (sx < kXfBarX0 - 2 || sx >= kXfBarX1 + 2) {  // an end label
@@ -1798,7 +1810,7 @@ bool TrackScreen::xfTouch(const TouchEvent& ev) {
 
 void TrackScreen::drawXfade(LGFX_Sprite& s, int y0) {
   const mt::Project& p = app_.project();
-  const int y = y0 + kXfY, ty = y + (kXfH - kCharH) / 2;
+  const int y = y0 + mixXfY(), ty = y + (kXfH - kCharH) / 2;
   char buf[24];
   const bool live = !mt::sceneEmpty(p.sceneLive[0]) || !mt::sceneEmpty(p.sceneLive[1]);
   snprintf(buf, sizeof(buf), "A:%d", p.sceneA + 1);

@@ -1,0 +1,101 @@
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+led_color() {
+    [ -w /sys/class/led_anim/frame_hex ] || return 0
+    echo 0 > /sys/class/led_anim/effect_enable 2>/dev/null || true
+    echo 0 > /sys/class/led_anim/anim_frames_enable 2>/dev/null || true
+    echo 60 > /sys/class/led_anim/max_scale 2>/dev/null || true
+    c="$1"
+    echo "$c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c " > /sys/class/led_anim/frame_hex 2>/dev/null || true
+}
+
+fail_boot() {
+    msg="$1"
+    led_color FF0000
+    if [ -d /boot_root/boot ]; then
+        mount -o remount,rw /boot_root 2>/dev/null || true
+        {
+            echo "D-TRK OS initramfs error: $msg"
+            ls -la /dev/mmcblk* 2>&1 || true
+            ls -la /boot_root /boot_root/boot 2>&1 || true
+            cat /proc/filesystems 2>&1 || true
+            dmesg | tail -n 40 2>&1 || true
+        } > /boot_root/boot-error.txt 2>&1 || true
+        sync
+        mount -o remount,ro /boot_root 2>/dev/null || true
+    fi
+    return 1
+}
+
+do_root() {
+    mount -t devtmpfs none /dev 2>/dev/null || true
+    mkdir -p /dev/pts /boot_root /new_root /overlay_root /sys /proc
+    mount -t devpts none /dev/pts 2>/dev/null || true
+    mount -t sysfs sysfs /sys 2>/dev/null || true
+    mount -t proc -o nodev,noexec,nosuid proc /proc 2>/dev/null || true
+
+    # Subtle dim cyan boot glow while kernel + initramfs mount OS.
+    led_color 041826
+
+    # Keep A133P hardware watchdog fed.
+    if [ -c /dev/watchdog0 ]; then
+        watchdog -t 5 /dev/watchdog0
+    fi
+
+    # Wait up to 6 seconds for SD card partition 4 (boot-resource).
+    i=0
+    while [ ! -b /dev/mmcblk0p4 ] && [ $i -lt 60 ]; do
+        usleep 100000 2>/dev/null || sleep 1
+        i=$((i + 1))
+    done
+
+    mount /dev/mmcblk0p4 /boot_root || mount -t vfat -o ro /dev/mmcblk0p4 /boot_root || fail_boot "mount mmcblk0p4 failed" || return 1
+
+    led_color 062840
+
+    # Support atomic, corruption-proof squashfs OTA update (/boot/boot/dtrkos.update -> dtrkos.sqsh).
+    if [ -f /boot_root/boot/dtrkos.update ]; then
+        mkdir -p /overlay_root/test
+        if mount -t squashfs -o ro /boot_root/boot/dtrkos.update /overlay_root/test 2>/dev/null; then
+            umount /overlay_root/test 2>/dev/null || true
+            mount -o remount,rw /boot_root || fail_boot "remount rw for update failed" || return 1
+            mv /boot_root/boot/dtrkos.update /boot_root/boot/dtrkos.sqsh || fail_boot "mv update failed" || return 1
+            sync
+            mount -o remount,ro /boot_root || true
+        else
+            # Invalid or truncated update file — delete it and boot the existing healthy dtrkos.sqsh.
+            mount -o remount,rw /boot_root 2>/dev/null || true
+            rm -f /boot_root/boot/dtrkos.update 2>/dev/null || true
+            sync
+            mount -o remount,ro /boot_root 2>/dev/null || true
+        fi
+    fi
+
+    mount -t tmpfs -o size=128M tmpfs /overlay_root || fail_boot "mount tmpfs failed" || return 1
+    mkdir -p /overlay_root/base /overlay_root/overlay /overlay_root/work
+
+    mount /boot_root/boot/dtrkos.sqsh /overlay_root/base \
+        || mount -t squashfs -o ro,loop /boot_root/boot/dtrkos.sqsh /overlay_root/base \
+        || fail_boot "mount dtrkos.sqsh failed" || return 1
+
+    if ! mount -t overlay overlay \
+        -o rw,lowerdir=/overlay_root/base,upperdir=/overlay_root/overlay,workdir=/overlay_root/work \
+        /new_root; then
+        mount -o bind /overlay_root/base /new_root || fail_boot "mount overlay/bind failed" || return 1
+    fi
+
+    mkdir -p /new_root/boot /new_root/overlay /new_root/sys /new_root/proc /new_root/dev
+    mount -o bind /boot_root /new_root/boot
+    mount -o bind /overlay_root /new_root/overlay
+    mount -o bind /sys /new_root/sys
+    mount -o bind /proc /new_root/proc
+    mount -o bind /dev /new_root/dev
+
+    exec switch_root /new_root /sbin/init || fail_boot "switch_root failed" || return 1
+}
+
+if ! do_root; then
+    led_color FF0000
+    exec /bin/sh < /dev/console > /dev/console 2>&1
+fi

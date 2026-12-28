@@ -37,6 +37,9 @@ class CaptureControls {
     }
     for (auto& c : settings_) {
       if (c.micTrim && !microphone) continue;
+#ifdef DTRK_BRICK_OS
+      if (microphone && std::strcmp(c.name, "ADCR Input MIC2 Boost Switch") == 0) continue;
+#endif
       if (!readSetting(c)) {
         release();
         return false;
@@ -44,6 +47,9 @@ class CaptureControls {
     }
     for (auto& c : settings_) {
       if (c.micTrim && !microphone) continue;
+#ifdef DTRK_BRICK_OS
+      if (microphone && std::strcmp(c.name, "ADCR Input MIC2 Boost Switch") == 0) continue;
+#endif
       if (std::memcmp(&c.previous.value, &c.applied.value, sizeof(c.applied.value)) == 0) continue;
       if (ioctl(fd_, SNDRV_CTL_IOCTL_ELEM_WRITE, &c.applied) < 0) {
         release();
@@ -84,8 +90,15 @@ class CaptureControls {
     c.applied = c.previous;
     for (int i = 0; i < c.channels; ++i) {
       auto& value = c.applied.value.integer.value[i];
-      if (c.micTrim) value = 0;  // The built-in left mic clips in the codec at its stock +31 dB preamp setting.
-      else if (!value) value = c.defaultWhenZero;
+      if (c.micTrim) {
+#ifdef DTRK_BRICK_OS
+        value = 24;  // Clean +24 dB analog mic preamp (0 dB was -31 dB too quiet, +31 dB clips).
+#else
+        value = 0;  // The built-in left mic clips in the codec at its stock +31 dB preamp setting.
+#endif
+      } else if (!value) {
+        value = c.defaultWhenZero;
+      }
     }
     return true;
   }

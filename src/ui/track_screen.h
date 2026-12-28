@@ -198,6 +198,22 @@ class TrackScreen : public Screen {
   static constexpr int kXfLabW = 32, kXfBarX0 = kStripX0 + kXfLabW + 6, kXfBarX1 = kXfX1 - kXfLabW - 6;
   static constexpr int kScopeY = kXfY + kXfH + 4, kScopeH = kAreaH - kScopeY - 4, kMeterW = 10;
   static constexpr int kScopeW = kScreenW - 2 * kStripX0;
+#ifdef DTRK_BRICK_OS
+  // Brick OS has a dedicated top scope/VU strip, so MIX uses the extra height for tall faders & meters.
+  int mixFaderH() const { return scnView_ ? kFaderH : 136; }
+  int mixValY() const { return scnView_ ? kValY : (kFaderY + 136 + 4); }
+  int mixPanY() const { return scnView_ ? kPanY : (kFaderY + 136 + 20); }
+  int mixSendY() const { return scnView_ ? kSendY : (kFaderY + 136 + 36); }
+  int mixBtnY() const { return scnView_ ? kBtnY : (kFaderY + 136 + 70); }
+  int mixXfY() const { return scnView_ ? kXfY : (kFaderY + 136 + 90); }
+#else
+  int mixFaderH() const { return kFaderH; }
+  int mixValY() const { return kValY; }
+  int mixPanY() const { return kPanY; }
+  int mixSendY() const { return kSendY; }
+  int mixBtnY() const { return kBtnY; }
+  int mixXfY() const { return kXfY; }
+#endif
   // SCENE view: the button panel in place of the crossfader row and the scope, 2 rows x 4.
   static constexpr int kPnlY = kXfY, kPnlGap = 6, kPnlCols = 4;
   static constexpr int kPnlW = kScreenW - 2 * kStripX0;

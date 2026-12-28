@@ -1,12 +1,20 @@
 # D-TRK
 
+Открытый карманный **16-дорожечный музыкальный трекер** со встроенным синтезатором (FM, ударные 808/909, wavetable, физическое моделирование, сэмплер, чиптюн, bytebeat), микшером, эффектами, инструментами для живого исполнения и MIDI.
+
+**Как получить D-TRK** ([Свежие релизы](https://github.com/deemonoise/D-TRK/releases/latest) · [Демо-видео](https://www.youtube.com/watch?v=FvvStNYw0ig) · [Руководство](docs/manual_ru.md) · [English](README.md)):
+
+- **Самостоятельная сборка (DIY-железо)** — двухплатный трекер на WT32-SC01 Plus + Teensy 4.1 ([Железо](#железо) · [Схема подключения](docs/wiring_ru.md) · [Список деталей](docs/bom_ru.md) · [3D-корпус](enclosure/README_ru.md))
+- **D-TRK OS для TrimUI Brick** — автономная microSD-прошивка (старт за ~5 с, USB Audio/MIDI, BLE MIDI, Wi-Fi/OTA, RGB LED) ([ports/brick-os/README_ru.md](ports/brick-os/README_ru.md))
+- **Ретроконсоли** (KNULLI / ArkOS / ROCKNIX) — [TrimUI Brick](ports/brick/README_ru.md) · [Anbernic RG35XXSP](ports/rg35xxsp/README_ru.md) · [RG351V / R36S](ports/rg351v/README_ru.md)
+- **Steam Deck и Linux x64** — десктоп и Gaming Mode с мультитач-панелями Studio Deck `1280×800` ([ports/linux-x64/README_ru.md](ports/linux-x64/README_ru.md))
+- **Nintendo Switch** — homebrew (`.nro`) для Atmosphère с интерфейсом Studio Deck `1280×720` ([ports/switch/README_ru.md](ports/switch/README_ru.md))
+
 <p align="center">
   <a href="docs/img/tracker.jpg"><img src="docs/img/tracker.jpg" alt="D-TRK" width="320"></a>
 </p>
 
-Карманный 16-дорожечный трекер со встроенным синтезатором. Собран на **WT32-SC01 Plus** (ESP32-S3, тач-экран 480×320) и синт-плате **Teensy 4.1**: энкодер, кнопки Play, Shift, A и B и 8 механических кнопок дорожек. С кнопками A / B трекером можно пользоваться почти без тачскрина: навигация, редактирование и переключение страниц делаются энкодером и кнопками. Звук стерео 44,1 кГц, через Teensy Audio Shield (SGTL5000) в наушники. MIDI OUT (TRS) отдаёт ноты, clock и Start / Stop. Прошивка открытая (GPL v3), корпус для 3D-печати тоже (CERN-OHL-S).
-
-Демо-видео: [YouTube](https://www.youtube.com/watch?v=FvvStNYw0ig). Руководство пользователя: [docs/manual_ru.md](docs/manual_ru.md). Подключение: [docs/wiring_ru.md](docs/wiring_ru.md). Порты: [TrimUI Brick](ports/brick/README_ru.md) · [RG35XXSP](ports/rg35xxsp/README_ru.md) · [RG351V / R36S](ports/rg351v/README_ru.md) · [Steam Deck / Linux x64](ports/linux-x64/README_ru.md) · [Nintendo Switch](ports/switch/README_ru.md). English: [README.md](README.md).
+Оригинальный железный трекер собран на **WT32-SC01 Plus** (ESP32-S3, тач-экран 480×320) и синт-плате **Teensy 4.1**: энкодер, кнопки Play, Shift, A и B и 8 механических кнопок дорожек. С кнопками A / B трекером можно пользоваться почти без тачскрина: навигация, редактирование и переключение страниц делаются энкодером и кнопками. Звук стерео 44,1 кГц, через Teensy Audio Shield (SGTL5000) в наушники. MIDI OUT (TRS) отдаёт ноты, clock и Start / Stop. Прошивка открытая (GPL v3), корпус для 3D-печати тоже (CERN-OHL-S).
 
 ## Возможности
 
@@ -130,6 +138,7 @@ python3 scripts/verify.py
 | `src/net` | Wi-Fi, веб-страница прошивки, OTA |
 | `src/teensy` | прошивка синт-платы: сервер линка, аудиовыход, хранилище сэмплов и стриминг с карты, PSRAM, банк во flash, файл-сервер карты, рендер, превью, обновление прошивки, бенч |
 | `test` | Unity-тесты ядра |
+| `ports` | автономная прошивка **D-TRK OS** для TrimUI Brick (`brick-os`) и нативные порты для ретроконсолей (`brick`, `rg35xxsp`, `rg351v`), Steam Deck / Linux x64 (`linux-x64`) и Nintendo Switch (`switch`) |
 | `docs` | руководство, схема подключения, список деталей и планы разработки |
 | `enclosure` | корпус: модель OpenSCAD и STL |
 

@@ -67,7 +67,7 @@ void SynthStream::update() {
       else if (!synth_->event(off, e->track, e->b, e->len)) lost_++;
       q_.pop();
     }
-    synth_->render(l->data, r->data);
+    synth_->renderDithered(l->data, r->data);
   } else {
     memset(l->data, 0, sizeof(l->data));
     memset(r->data, 0, sizeof(r->data));

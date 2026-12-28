@@ -8,7 +8,7 @@
 2. In KNULLI, choose **Start → Game Settings → Update Gamelists**, then open **Ports → D-TRK**.
 3. The first launch opens a demo project. Press **Start** to play it and again to stop. To write your own pattern, open **FILE → New** and choose an empty template.
 
-The percentage in the top bar comes from the handheld's power controller. The plug above the battery means USB power is connected and stays visible at **100%**. The lightning bolt inside the battery means it is charging.
+The percentage in the top bar comes from the handheld's power controller. The battery turns green when USB power is connected, and shows a lightning bolt inside while charging.
 
 ## Controls
 

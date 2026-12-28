@@ -1,0 +1,131 @@
+#!/bin/sh
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root
+export TERM=linux
+export DTRK_DATA=/userdata
+
+led_color() {
+    [ -w /sys/class/led_anim/frame_hex ] || return 0
+    echo 0 > /sys/class/led_anim/effect_enable 2>/dev/null || true
+    echo 0 > /sys/class/led_anim/anim_frames_enable 2>/dev/null || true
+    echo 60 > /sys/class/led_anim/max_scale 2>/dev/null || true
+    c="$1"
+    echo "$c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c $c " > /sys/class/led_anim/frame_hex 2>/dev/null || true
+}
+
+# Subtle dim cyan boot glow during init.
+led_color 083450
+
+mount -t devpts devpts /dev/pts 2>/dev/null || true
+mount -t tmpfs -o size=384M tmpfs /tmp 2>/dev/null || true
+mount -t tmpfs -o size=16M tmpfs /run 2>/dev/null || true
+mount -t configfs none /sys/kernel/config 2>/dev/null || true
+
+mkdir -p /tmp/trimui_inputd /run/dropbear /userdata /var/run /var/log
+hostname d-trk-brick 2>/dev/null || true
+ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up 2>/dev/null || true
+
+# Make /dev/fb0 immediately visible on TrimUI Brick display engine and set sane brightness.
+/usr/bin/setalpha 0 >> /tmp/boot.log 2>&1 || true
+/usr/bin/brightness set 180 >> /tmp/boot.log 2>&1 || true
+
+# Lock CPU governor to performance for low-latency glitch-free 44.1 kHz audio.
+for gov in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+    [ -w "$gov" ] && echo performance > "$gov" 2>/dev/null || true
+done
+
+# First-boot auto-expand of partition 5 (DTRKDATA FAT32) to fill the entire microSD card.
+if [ -f /boot/boot/autoresize ] && [ -b /dev/mmcblk0p5 ]; then
+    echo "D-TRK OS: expanding DTRKDATA partition to fill SD card..." >> /tmp/boot.log
+    /usr/bin/d-trk-os --splash "FIRST BOOT SETUP" "EXPANDING DTRKDATA PARTITION..." 30 >/dev/null 2>&1 || true
+    sgdisk -e /dev/mmcblk0 >> /tmp/boot.log 2>&1 || true
+    echo ", +" | sfdisk -N 5 --force --no-reread /dev/mmcblk0 >> /tmp/boot.log 2>&1 || true
+    partx -u --nr 5 /dev/mmcblk0 >> /tmp/boot.log 2>&1 \
+        || (partx -d --nr 5 /dev/mmcblk0 && partx -a --nr 5 /dev/mmcblk0) >> /tmp/boot.log 2>&1 \
+        || blockdev --rereadpt /dev/mmcblk0 >> /tmp/boot.log 2>&1 || true
+    usleep 300000 2>/dev/null || sleep 1
+    /usr/bin/d-trk-os --splash "FIRST BOOT SETUP" "FORMATTING DTRKDATA (FAT32)..." 70 >/dev/null 2>&1 || true
+    mkfs.vfat -F 32 -n DTRKDATA /dev/mmcblk0p5 >> /tmp/boot.log 2>&1 || true
+    /usr/bin/d-trk-os --splash "FIRST BOOT SETUP" "STORAGE READY! STARTING D-TRK..." 100 >/dev/null 2>&1 || true
+    mount -o remount,rw /boot 2>/dev/null || true
+    rm -f /boot/boot/autoresize 2>/dev/null || true
+    sync
+    mount -o remount,ro /boot 2>/dev/null || true
+fi
+
+# Mount dedicated user FAT32 partition (/dev/mmcblk0p5 -> /userdata).
+mount -t vfat -o rw,shortname=mixed,umask=000 /dev/mmcblk0p5 /userdata >> /tmp/boot.log 2>&1 \
+    || mount /dev/mmcblk0p5 /userdata >> /tmp/boot.log 2>&1 || true
+
+mkdir -p /userdata/settings /userdata/projects /userdata/samples /userdata/renders /userdata/presets 2>/dev/null || true
+
+if [ ! -f /userdata/settings/wifi.conf.example ]; then
+    cat > /userdata/settings/wifi.conf.example << 'EOF'
+# Rename this file to wifi.conf and enter your Wi-Fi credentials.
+# Then enable Wi-Fi from D-TRK OS Menu (F1 / Menu button).
+# SSH login once connected: root / dtrk
+ctrl_interface=/var/run/wpa_supplicant
+network={
+    ssid="YOUR_WIFI_NAME"
+    psk="YOUR_WIFI_PASSWORD"
+}
+EOF
+fi
+
+# Start TrimUI Brick microcontroller input daemon (creates 'TRIMUI Brick Controller' evdev + Fn switch).
+if [ -x /usr/bin/trimui_inputd ]; then
+    /usr/bin/trimui_inputd >/tmp/trimui_inputd.log 2>&1 &
+    i=0
+    while [ $i -lt 30 ]; do
+        grep -q "TRIMUI" /proc/bus/input/devices 2>/dev/null && break
+        usleep 50000 2>/dev/null || sleep 1
+        i=$((i + 1))
+    done
+fi
+
+# Start lightweight SSH server (listening on port 22 whenever Wi-Fi is enabled).
+if [ -x /usr/sbin/dropbear ]; then
+    mkdir -p /etc/dropbear
+    /usr/sbin/dropbear -R -p 22 >/tmp/dropbear.log 2>&1 &
+fi
+
+# Always run D-TRK from '/' (never '/userdata') and log to '/tmp' so USB Drive mode can cleanly umount /userdata!
+cd /
+
+# Launch D-TRK OS!
+led_color 0C4266
+
+crash_dumped=0
+while true; do
+    /usr/bin/d-trk-os >/tmp/d-trk-os.log 2>&1
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+        sync
+        umount /userdata 2>/dev/null || true
+        sync
+        /sbin/poweroff -f
+        sleep 5
+    fi
+    # Stage ERROR (MAGENTA): dump crash log once to /boot/dtrk-crash.log for easy inspection on PC/Mac.
+    led_color FF00FF
+    if [ "$crash_dumped" -eq 0 ]; then
+        crash_dumped=1
+        mount -o remount,rw /boot 2>/dev/null || true
+        {
+            echo "=== d-trk-os exited with code $rc ==="
+            echo "--- /tmp/d-trk-os.log ---"
+            cat /tmp/d-trk-os.log 2>&1 || true
+            echo "--- /tmp/boot.log ---"
+            cat /tmp/boot.log 2>&1 || true
+            echo "--- /tmp/trimui_inputd.log ---"
+            cat /tmp/trimui_inputd.log 2>&1 || true
+            echo "--- mounts ---"
+            cat /proc/mounts 2>&1 || true
+            echo "--- /dev/fb* /dev/snd/* /dev/input/* ---"
+            ls -la /dev/fb* /dev/snd/* /dev/input/* 2>&1 || true
+        } > /boot/dtrk-crash.log 2>&1 || true
+        sync
+        mount -o remount,ro /boot 2>/dev/null || true
+    fi
+    sleep 2
+done

@@ -36,7 +36,7 @@ class Controls {
   std::array<bool, static_cast<int>(Button::Count)> held_{};
   bool aUsed_ = false, pointer_ = false;
   int pointerX_ = 240, pointerY_ = 160;
-  bool consumeA_ = false, consumeB_ = false, consumeStart_ = false, undoB_ = false;
+  bool consumeA_ = false, consumeB_ = false, undoB_ = false;
   bool leftPagePending_ = false, leftPageShift_ = false;
   uint32_t repeatAt_ = 0;
   Button repeatKey_ = Button::Count;

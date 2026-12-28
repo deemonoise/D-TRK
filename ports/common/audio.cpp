@@ -80,7 +80,7 @@ void renderBlock() {
     previewEnd = 0;
   }
   int16_t l[N], r[N];
-  dsp->render(l, r);
+  dsp->renderDithered(l, r);
   {
     std::lock_guard<std::mutex> guard(captureMutex);
     if (capture && capture->source() == mt::RecSource::Resample) capture->feed(l, r, N);

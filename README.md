@@ -1,12 +1,20 @@
 # D-TRK
 
+An open-source pocket **16-track music tracker** with a built-in synthesizer (FM, 808/909 drums, wavetable, physical modeling, sampler, chiptune, bytebeat), mixer, effects, live performance tools and MIDI.
+
+**Ways to get D-TRK** ([Latest Releases](https://github.com/deemonoise/D-TRK/releases/latest) · [Demo video](https://www.youtube.com/watch?v=FvvStNYw0ig) · [User manual](docs/manual.md) · [Русская версия](README_ru.md)):
+
+- **DIY hardware tracker** — build it yourself on WT32-SC01 Plus + Teensy 4.1 ([Hardware](#hardware) · [Wiring](docs/wiring.md) · [BOM](docs/bom.md) · [3D enclosure](enclosure/README.md))
+- **D-TRK OS for TrimUI Brick** — standalone microSD Linux firmware (~5 s instant boot, USB Audio/MIDI, BLE MIDI, Wi-Fi/OTA, RGB LEDs) ([ports/brick-os/README.md](ports/brick-os/README.md))
+- **Retro handhelds** (KNULLI / ArkOS / ROCKNIX) — [TrimUI Brick](ports/brick/README.md) · [Anbernic RG35XXSP](ports/rg35xxsp/README.md) · [RG351V / R36S](ports/rg351v/README.md)
+- **Steam Deck & Linux x64** — desktop & Gaming Mode with `1280×800` Studio Deck multitouch panels ([ports/linux-x64/README.md](ports/linux-x64/README.md))
+- **Nintendo Switch** — Atmosphère homebrew (`.nro`) with `1280×720` Studio Deck ([ports/switch/README.md](ports/switch/README.md))
+
 <p align="center">
   <a href="docs/img/tracker.jpg"><img src="docs/img/tracker.jpg" alt="D-TRK" width="320"></a>
 </p>
 
-A pocket 16-track tracker with a built-in synthesizer. Built on the **WT32-SC01 Plus** (ESP32-S3, 480×320 touchscreen) plus a **Teensy 4.1** synth board: an encoder, Play, Shift, A and B buttons and 8 mechanical track buttons. With A / B the tracker works almost without the touchscreen: navigation, editing and page switching are done with the encoder and buttons. Stereo sound at 44.1 kHz through a Teensy Audio Shield (SGTL5000) to headphones. MIDI OUT (TRS) sends notes, clock and Start / Stop. The firmware is open (GPL v3), and so is the 3D-printable enclosure (CERN-OHL-S).
-
-Demo video: [YouTube](https://www.youtube.com/watch?v=FvvStNYw0ig). User manual: [docs/manual.md](docs/manual.md). Wiring: [docs/wiring.md](docs/wiring.md). Ports: [TrimUI Brick](ports/brick/README.md) · [RG35XXSP](ports/rg35xxsp/README.md) · [RG351V / R36S](ports/rg351v/README.md) · [Steam Deck / Linux x64](ports/linux-x64/README.md) · [Nintendo Switch](ports/switch/README.md). Русская версия: [README_ru.md](README_ru.md).
+The original hardware tracker is built on the **WT32-SC01 Plus** (ESP32-S3, 480×320 touchscreen) plus a **Teensy 4.1** synth board: an encoder, Play, Shift, A and B buttons and 8 mechanical track buttons. With A / B the tracker works almost without the touchscreen: navigation, editing and page switching are done with the encoder and buttons. Stereo sound at 44.1 kHz through a Teensy Audio Shield (SGTL5000) to headphones. MIDI OUT (TRS) sends notes, clock and Start / Stop. The firmware is open (GPL v3), and so is the 3D-printable enclosure (CERN-OHL-S).
 
 ## Features
 
@@ -130,6 +138,7 @@ Service environments:
 | `src/net` | Wi-Fi, firmware web page, OTA |
 | `src/teensy` | synth board firmware: link server, audio output, sample store and streaming from the card, PSRAM, bank in flash, card file server, render, preview, firmware update, bench |
 | `test` | Unity tests of the core |
+| `ports` | standalone **D-TRK OS** for TrimUI Brick (`brick-os`) and native ports for handhelds (`brick`, `rg35xxsp`, `rg351v`), Steam Deck / Linux x64 (`linux-x64`) and Nintendo Switch (`switch`) |
 | `docs` | manual, wiring diagram, parts list and development plans |
 | `enclosure` | enclosure: OpenSCAD model and STL |
 

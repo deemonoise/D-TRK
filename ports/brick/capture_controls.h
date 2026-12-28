@@ -7,4 +7,9 @@ bool acquireCaptureControls(bool microphone);
 void releaseCaptureControls();
 // For the directly leased Brick microphone, the saved gain's midpoint is unity.
 int microphoneGainDb(int gain);
+#ifdef DTRK_BRICK_OS
+// Returns ALSA device name (e.g. "hw:1,0") of an external USB Audio interface on the top Host port, or nullptr.
+const char* externalLineCaptureDevice();
+bool hasExternalLineInput();
+#endif
 }  // namespace brick

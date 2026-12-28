@@ -77,6 +77,19 @@ bool tryInput(const char* name, RecSource source) {
 bool openInput(RecSource source) {
   if (input) return true;
   if (std::getenv("DTRK_NO_CAPTURE")) return false;
+#ifdef DTRK_BRICK_OS
+  if (source == RecSource::Line) {
+    // On Brick OS, LINE is exclusively an external USB audio interface on the top USB-C Host port.
+    const char* usbDev = brick::externalLineCaptureDevice();
+    if (usbDev && tryInput(usbDev, source)) return true;
+    return false;
+  }
+  // Built-in Brick microphone on hw:0,0 (ADCL MIC1).
+  if (tryInput(nullptr, source)) return true;
+  failedDeviceCount = SDL_GetNumAudioDevices(1);
+  failedAt = SDL_GetTicks();
+  return false;
+#else
   const int count = SDL_GetNumAudioDevices(1);
   if (const char* selected = std::getenv("DTRK_CAPTURE_DEVICE")) {
     if (*selected && tryInput(selected, source)) return true;
@@ -90,6 +103,7 @@ bool openInput(RecSource source) {
   failedDeviceCount = count;
   failedAt = SDL_GetTicks();
   return false;
+#endif
 }
 bool sink(const void* data, uint32_t size, void*) { return file && fwrite(data, 1, size, file) == size; }
 void drain() {

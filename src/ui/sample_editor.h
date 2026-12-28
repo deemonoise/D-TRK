@@ -34,6 +34,12 @@ class SampleEditor {
   void enter(bool bar);         // page shown: the cursor on the page bar, else the first row
   bool barSelected() const { return list_.barSelected(); }
   bool onMarkerRow() const { return list_.sel() == kMarkerRow; }
+  bool onSampleRow() const { return !list_.barSelected() && !list_.editing() && list_.sel() == kSampleRow; }
+  bool isSampleRowAt(int y) const { return list_.rowAt(y) == kSampleRow; }
+  void selectSampleRow() {
+    list_.setEdit(false);
+    list_.setSel(kSampleRow);
+  }
   int onInput(const hw::InputEvent& ev);  // -1 / +1: turned past the first / last row
   void onTouch(const TouchEvent& ev);
   void draw(LGFX_Sprite& s, int y);

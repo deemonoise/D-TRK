@@ -420,6 +420,11 @@ InstScreen::InstScreen(App& app) : app_(app) {
   list_.setOnCancel([this] { app_.toast("CANCEL"); });
   presets_.setOnClose([this] { afterPresets(); });
   wt_.setOnClose([this] { app_.invalidate(); });
+  samplePicker_.setOnClose([this] {
+    editor_.bind(instr_);
+    syncParams();
+    app_.invalidate();
+  });
 }
 
 void InstScreen::initMatrix() {
@@ -853,6 +858,22 @@ int InstScreen::tableOsc() const {
   return r == kTable1 ? 0 : (r == kTable2 ? 1 : -1);
 }
 
+int InstScreen::kitSampleLane(int row) const {
+  if (!kit() || (page_ != kPgType && page_ != kPgType2) || row < 0) return -1;
+  int n = 0;
+  const int first = firstLane();
+  for (int l = first; l < first + kLanesPerPage && l < mt::kKitLanes; ++l) {
+    const bool instMode = inst().kit[l].instr < mt::kInstruments;
+    for (int k = 0; k < kLaneRows; ++k) {
+      const bool sampleOnly = k == kLaneSample || k == kLaneVol || k == kLanePitch || k == kLaneDecay;
+      if ((instMode && sampleOnly) || (!instMode && k == kLaneInstr)) continue;
+      if (n == row) return k == kLaneSample ? l : -1;
+      ++n;
+    }
+  }
+  return -1;
+}
+
 bool InstScreen::viewRow(int row) const {
   if (!synth() || row < 0) return false;
   return (page_ == kPgType && row == kOscView - kCommon) ||
@@ -920,6 +941,7 @@ void InstScreen::onLeave() {
   }
   if (presets_.isOpen()) presets_.close(false);
   if (wt_.isOpen()) wt_.close();
+  if (samplePicker_.isOpen()) samplePicker_.close();
   wtMake_.cancel();
   extract_.cancel();
   bounce_.cancel();
@@ -932,6 +954,7 @@ void InstScreen::onProjectReplaced() {
   // The instrument the browsers would restore / set belongs to the old project.
   if (presets_.isOpen()) presets_.close(true);
   if (wt_.isOpen()) wt_.close();
+  if (samplePicker_.isOpen()) samplePicker_.close();
   wtMake_.cancel();
   extract_.cancel();
   bounce_.cancel();
@@ -952,6 +975,12 @@ void InstScreen::openTables(int osc) {
   wt_.open(instr_, osc);
 }
 
+void InstScreen::openSamplePicker(int lane) {
+  leaveEdit();
+  wave_.reset();
+  samplePicker_.open(instr_, lane);
+}
+
 void InstScreen::presetMenu() {
   leaveEdit();
   if (inst().type == mt::InstrType::Kit) {  // factory kits only: no Save
@@ -970,9 +999,10 @@ void InstScreen::presetMenu() {
     return;
   }
   enum : int { kLoad, kSave, kChop, kAdd, kDel, kClear, kClearConfirm, kCancel, kToWt, kExtractRegion, kExtractSlice, kStretch, kRec, kShot,
-               kRecordGroup, kSlicesGroup, kConvertGroup, kPresetsGroup, kMutateGroup };
+               kLoadSample, kRecordGroup, kSlicesGroup, kConvertGroup, kPresetsGroup, kMutateGroup };
   auto choose = [this](int id) {
     switch (id) {
+      case kLoadSample: openSamplePicker(-1); break;
       case kChop: editor_.chop(); break;
       case kRec: app_.rec().open(instr_, [this] { editor_.bind(instr_); }); break;
       case kShot: {
@@ -1024,13 +1054,14 @@ void InstScreen::presetMenu() {
   };
   if (onEditor()) {
     editor_.bind(instr_);
-    const MenuItem groups[] = {{"Record / render...", kRecordGroup}, {"Slices...", kSlicesGroup},
-                               {"Convert...", kConvertGroup}, {"Presets...", kPresetsGroup},
-                               {"Mutate...", kMutateGroup}};
+    const MenuItem groups[] = {{"Load sample...", kLoadSample}, {"Record / render...", kRecordGroup},
+                               {"Slices...", kSlicesGroup}, {"Convert...", kConvertGroup},
+                               {"Presets...", kPresetsGroup}, {"Mutate...", kMutateGroup}};
     char title[28];
     snprintf(title, sizeof(title), "SAMPLE I%02d %s", instr_ + 1, inst().name);
-    app_.menu().open(title, groups, 5, [this, choose](int group) {
+    app_.menu().open(title, groups, 6, [this, choose](int group) {
       char title[28];
+      if (group == kLoadSample) { openSamplePicker(-1); return; }
       if (group == kMutateGroup) { openMutateMenu(); return; }
       if (group == kRecordGroup) {
         const MenuItem rows[] = {{"Record sample...", kRec}, {"Save one-shot...", kShot}};
@@ -1120,7 +1151,7 @@ void InstScreen::undoMutate() {
 }
 
 void InstScreen::onATap(bool shift) {
-  if (recShown() || presets_.isOpen() || wt_.isOpen() || wtMake_.isOpen() || extract_.isOpen() || bounce_.isOpen() || !onEditor()) return;
+  if (recShown() || presets_.isOpen() || wt_.isOpen() || samplePicker_.isOpen() || wtMake_.isOpen() || extract_.isOpen() || bounce_.isOpen() || !onEditor()) return;
   editor_.bind(instr_);
   editor_.stepMarker(shift ? -1 : 1);
 }
@@ -1133,10 +1164,10 @@ void InstScreen::changeInstr(int d) {
   syncParams();
 }
 
-bool InstScreen::buttonsBusy() const { return !recShown() && !presets_.isOpen() && !wtMake_.isOpen() && !extract_.isOpen() && !bounce_.isOpen() && onEditor(); }
+bool InstScreen::buttonsBusy() const { return !recShown() && !presets_.isOpen() && !samplePicker_.isOpen() && !wtMake_.isOpen() && !extract_.isOpen() && !bounce_.isOpen() && onEditor(); }
 
 bool InstScreen::knobRow(int& page, const char*& label) {
-  if (recShown() || presets_.isOpen() || wt_.isOpen() || wtMake_.isOpen() || extract_.isOpen() || bounce_.isOpen()) return false;
+  if (recShown() || presets_.isOpen() || wt_.isOpen() || samplePicker_.isOpen() || wtMake_.isOpen() || extract_.isOpen() || bounce_.isOpen()) return false;
   if (!onTrackInstr() || onEditor() || (kit() && page_ != kPgMain) || page_ == kPgLfo) return false;
   if (page_ == kPgMatrix && list_.sel() != 3) return false;
   if (page_ == kPgMain && (list_.sel() == kName || list_.sel() == kType)) return false;  // KIT MAIN too
@@ -1152,7 +1183,7 @@ bool InstScreen::knobBusy(int track) {
   if (track < 0 || track >= mt::kTracks) return false;
   if (app_.project().tracks[track].instr % mt::kInstruments != instr_) return false;
   return list_.editing() || editor_.editing() || recShown() || presets_.isOpen() || wt_.isOpen() ||
-         wtMake_.isOpen() || extract_.isOpen() || bounce_.isOpen();
+         samplePicker_.isOpen() || wtMake_.isOpen() || extract_.isOpen() || bounce_.isOpen();
 }
 
 bool InstScreen::onTrackInstr() const {
@@ -1192,7 +1223,7 @@ bool InstScreen::knobTurn(int track, int page, const char* label, int delta, cha
 }
 
 bool InstScreen::trackKey(int n, bool shift) {
-  if (shift || recShown() || presets_.isOpen() || wtMake_.isOpen() || extract_.isOpen() || bounce_.isOpen() || !onEditor()) return false;
+  if (shift || recShown() || presets_.isOpen() || samplePicker_.isOpen() || wtMake_.isOpen() || extract_.isOpen() || bounce_.isOpen() || !onEditor()) return false;
   editor_.playSlice(n);
   return true;
 }
@@ -1231,9 +1262,24 @@ void InstScreen::onInput(const hw::InputEvent& ev) {
     wt_.onInput(ev);
     return;
   }
+  if (samplePicker_.isOpen()) {
+    samplePicker_.onInput(ev);
+    return;
+  }
   if (ev.type == hw::InputType::EncClick && tableOsc() >= 0) {
     openTables(tableOsc());
     return;
+  }
+  if (ev.type == hw::InputType::EncClick && onEditor() && editor_.onSampleRow()) {
+    openSamplePicker(-1);
+    return;
+  }
+  if (ev.type == hw::InputType::EncClick && !list_.editing() && !list_.barSelected()) {
+    const int ln = kitSampleLane(list_.sel());
+    if (ln >= 0) {
+      openSamplePicker(ln);
+      return;
+    }
   }
   if (ev.type == hw::InputType::EncClick && !list_.editing() && viewRow(list_.sel())) {
     wave_.toggleLive();
@@ -1275,13 +1321,15 @@ void InstScreen::onInput(const hw::InputEvent& ev) {
 
 // B + Shift + turn: the previous / next page (not over the browsers); the cursor stays on the page bar.
 void InstScreen::onPage(int d) {
-  if (recShown() || presets_.isOpen() || wt_.isOpen() || wtMake_.isOpen() || extract_.isOpen() || bounce_.isOpen()) return;
+  if (recShown() || presets_.isOpen() || wt_.isOpen() || samplePicker_.isOpen() || wtMake_.isOpen() || extract_.isOpen() || bounce_.isOpen()) return;
   showPage(physPage() + d, onEditor() ? editor_.barSelected() : list_.barSelected());
 }
 
 bool InstScreen::onPlay() {
   if (extract_.isOpen()) { extract_.cancel(); return true; }
-  return !recShown() && !presets_.isOpen() && !wtMake_.isOpen() && !extract_.isOpen() && !bounce_.isOpen() && wt_.isOpen() && wt_.onPlay();
+  if (recShown() || presets_.isOpen() || wtMake_.isOpen() || extract_.isOpen() || bounce_.isOpen()) return false;
+  if (samplePicker_.isOpen()) return samplePicker_.onPlay();
+  return wt_.isOpen() && wt_.onPlay();
 }
 
 // B: the browser's long press (up a folder / back / close), else leaves the edit with the value kept.
@@ -1292,6 +1340,7 @@ void InstScreen::onBack() {
   else if (wtMake_.isOpen()) wtMake_.onInput({hw::InputType::EncLong, 0, false});
   else if (bounce_.isOpen()) bounce_.onInput({hw::InputType::EncLong, 0, false});
   else if (wt_.isOpen()) wt_.onInput({hw::InputType::EncLong, 0, false});
+  else if (samplePicker_.isOpen()) samplePicker_.onInput({hw::InputType::EncLong, 0, false});
   else if (onEditor() ? editor_.editing() : list_.editing()) leaveEdit();
 }
 
@@ -1318,6 +1367,10 @@ void InstScreen::onTouch(const TouchEvent& ev) {
   }
   if (wt_.isOpen()) {
     wt_.onTouch(ev);
+    return;
+  }
+  if (samplePicker_.isOpen()) {
+    samplePicker_.onTouch(ev);
     return;
   }
   if (ev.type == TouchType::Tap && ev.y < y0_ + kHeaderH) {
@@ -1356,6 +1409,21 @@ void InstScreen::onTouch(const TouchEvent& ev) {
     if (r >= 0 && (kCommon + r == kTable1 || kCommon + r == kTable2)) {
       list_.setSel(r);
       openTables(kCommon + r == kTable2 ? 1 : 0);
+      return;
+    }
+  }
+  // Tap on the Sample row (SMPL or KIT lane): the sample picker.
+  if (ev.type == TouchType::Tap && onEditor() && editor_.isSampleRowAt(ev.y)) {
+    editor_.selectSampleRow();
+    openSamplePicker(-1);
+    return;
+  }
+  if (ev.type == TouchType::Tap && kit() && (page_ == kPgType || page_ == kPgType2)) {
+    const int r = list_.rowAt(ev.y);
+    const int ln = kitSampleLane(r);
+    if (ln >= 0) {
+      list_.setSel(r);
+      openSamplePicker(ln);
       return;
     }
   }
@@ -1431,6 +1499,10 @@ void InstScreen::draw(LGFX_Sprite& s, int y0, int) {
   }
   if (wt_.isOpen()) {
     wt_.draw(s, y0);
+    return;
+  }
+  if (samplePicker_.isOpen()) {
+    samplePicker_.draw(s, y0);
     return;
   }
   if (extract_.isOpen()) {

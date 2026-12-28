@@ -146,8 +146,10 @@ class Synth {
   // Renders kBlock stereo frames, interleaved L R (lr[2 * kBlock]), applying pending events at
   // their offsets.
   void renderStereo(int16_t* lr);
-  // The same block planar: l[kBlock], r[kBlock] (the synth board's audio out).
+  // The same block planar: l[kBlock], r[kBlock] (bit-exact truncation for offline/tests).
   void render(int16_t* l, int16_t* r);
+  // Real-time planar output with signal-gated HP-TPDF dither (eliminates low-level truncation harmonics).
+  void renderDithered(int16_t* l, int16_t* r);
   // Renders kBlock mono samples: the downmix (L + R) >> 1 of the same block (centre pan and no
   // reverb: bit-exact to either side).
   void render(int16_t* out);
@@ -544,6 +546,24 @@ class Synth {
   uint32_t drumCalls_ = 0;
   uint32_t liveLockMask_[kTracks] = {};
   uint8_t liveLock_[kTracks][kLocks] = {};
+  static constexpr uint32_t kDitherSeed = 0x2468ACE1u;
+  uint32_t ditherRng_ = kDitherSeed;
+  float ditherPrevL_ = 0.5f, ditherPrevR_ = 0.5f;
+  MT_INLINE int16_t quantize16(float x, float& prevU) {
+    if (x > -1e-4f && x < 1e-4f) return 0;
+    uint32_t r = ditherRng_;
+    r ^= r << 13;
+    r ^= r >> 17;
+    r ^= r << 5;
+    ditherRng_ = r;
+    const float u = static_cast<float>(r >> 8) * (1.f / 16777216.f);
+    const float d = u - prevU;
+    prevU = u;
+    x += d;
+    if (x >= 32767.f) return 32767;
+    if (x <= -32768.f) return -32768;
+    return static_cast<int16_t>(x >= 0.f ? x + 0.5f : x - 0.5f);
+  }
 };
 
 // Where an event stamped t (us) lands in the block that starts playing at blockT: sample offset,

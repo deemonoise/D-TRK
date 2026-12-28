@@ -479,7 +479,16 @@ bool verify(brick::Controls& controls, ui::App& app, Device& device, LGFX& lcd) 
   controls.press(B::Start, true);
   controls.press(B::Select, false);
   controls.press(B::Start, false);
-  if (engine::status().playing) return fail("Select+Start leaves transport alone");
+  if (engine::status().playing) return fail("Select+Start on empty song leaves transport stopped");
+  p.songLen = 1;
+  p.song[0] = 0;
+  controls.press(B::Select, true);
+  controls.press(B::Start, true);
+  controls.press(B::Start, false);
+  controls.press(B::Select, false);
+  if (!engine::status().playing || !engine::status().song) return fail("Select+Start starts SONG playback");
+  tap(B::Start);
+  p.songLen = 0;
   tap(B::Start);
   if (!engine::status().playing || !producesAudio()) return fail("transport audio");
   app.tick();
